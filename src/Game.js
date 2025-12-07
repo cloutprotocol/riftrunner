@@ -1,12 +1,14 @@
-import * as THREE from 'three';
 import { GUI } from './GUI.js';
 import { Minimap } from './Minimap.js';
 import { AbilitiesUI } from './AbilitiesUI.js';
+import { Shop } from './Shop.js';
 import { Champion } from './Champion.js';
 import { Map } from './Map.js';
 import { Camera } from './Camera.js';
 import { Input } from './Input.js';
 import { VFXManager } from './VFXManager.js';
+import { WaveManager } from './WaveManager.js';
+import * as THREE from 'three';
 
 export class Game {
     constructor() {
@@ -43,8 +45,10 @@ export class Game {
         dirLight.shadow.camera.bottom = -150;
         this.scene.add(dirLight);
 
+        this.scene.add(dirLight);
+
         // Components
-        this.map = new Map(this.scene);
+        this.map = new Map(this.scene, this); // Pass this (game)
         this.champion = new Champion(this.scene, this);
         this.camera = new Camera(this.champion.mesh);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map);
@@ -52,12 +56,18 @@ export class Game {
         // VFX
         this.vfx = new VFXManager(this.scene);
 
+        // Minions & Waves
+        this.minions = [];
+        this.waveManager = new WaveManager(this);
+
         // GUI
         this.gui = new GUI(this);
         this.minimap = new Minimap(this);
         this.abilitiesUI = new AbilitiesUI(this);
+        this.shop = new Shop(this);
         this.gui.addComponent(this.minimap);
         this.gui.addComponent(this.abilitiesUI);
+        this.gui.addComponent(this.shop);
 
         this.projectiles = [];
 
@@ -109,6 +119,15 @@ export class Game {
         this.camera.update();
         this.gui.update();
         this.vfx.update(delta);
+        this.waveManager.update(delta);
+
+        // Update Minions
+        const allUnits = [...this.minions, ...this.map.towers, this.champion];
+
+        for (let i = this.minions.length - 1; i >= 0; i--) {
+            const minion = this.minions[i];
+            minion.update(delta, allUnits, this);
+        }
 
         // Update Towers
         if (this.map.towers) {
@@ -117,11 +136,19 @@ export class Game {
             }
         }
 
+        // Update Nexuses
+        if (this.map.nexuses) {
+            for (const nexus of this.map.nexuses) {
+                nexus.update(delta);
+            }
+        }
+
         // Update Projectiles (Global)
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
-            const p = this.projectiles[i];
-            p.update(delta);
-            if (!p.active) {
+            const projectile = this.projectiles[i];
+            projectile.update(delta);
+            // Check if projectile is inactive (using .active property from Projectile.js)
+            if (!projectile.active) {
                 this.projectiles.splice(i, 1);
             }
         }
@@ -134,5 +161,22 @@ export class Game {
         this.camera.instance.aspect = window.innerWidth / window.innerHeight;
         this.camera.instance.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    gameOver(winner) {
+        // Simple overlay
+        const div = document.createElement('div');
+        div.style.position = 'absolute';
+        div.style.top = '50%';
+        div.style.left = '50%';
+        div.style.transform = 'translate(-50%, -50%)';
+        div.style.color = winner === 'blue' ? '#4444ff' : '#ff4444';
+        div.style.fontSize = '64px';
+        div.style.fontWeight = 'bold';
+        div.style.textShadow = '0 0 10px black';
+        div.innerText = `${winner.toUpperCase()} WINS!`;
+        this.container.appendChild(div);
+
+        this.renderer.setAnimationLoop(null); // Stop loop
     }
 }

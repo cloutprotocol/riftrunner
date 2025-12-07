@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Projectile } from './Projectile.js';
+import { createStats, applyDamage } from './Unit.js';
 
 export class Tower {
     constructor(scene, position, team) {
@@ -8,8 +9,10 @@ export class Tower {
         this.team = team; // 'blue' or 'red'
         this.color = team === 'blue' ? 0x0000ff : 0xff0000;
 
-        this.range = 30;
-        this.fireRate = 1.5; // Seconds
+        // Stats
+        this.stats = createStats(2000, 50, 30, 0.8, 40, 0); // High HP, High Dmg, Immobile
+        this.range = this.stats.attackRange;
+        this.fireRate = 1.0 / this.stats.attackSpeed;
         this.cooldown = 0;
 
         this.group = new THREE.Group();
@@ -27,38 +30,72 @@ export class Tower {
 
         // Collider
         this.collider = new THREE.Box3().setFromObject(this.group);
+
+        // Range Indicator (Debug)
+        // const rangeGeo = new THREE.RingGeometry(this.range - 0.5, this.range, 32);
+        // const rangeMat = new THREE.MeshBasicMaterial({ color: this.color, side: THREE.DoubleSide, transparent: true, opacity: 0.2 });
+        // const rangeMesh = new THREE.Mesh(rangeGeo, rangeMat);
+        // rangeMesh.rotation.x = -Math.PI / 2;
+        // rangeMesh.position.y = 0.5;
+        // this.group.add(rangeMesh);
     }
 
     update(delta, champion, game) {
+        if (this.stats.dead) return; // Tower destroyed?
+
         if (this.cooldown > 0) this.cooldown -= delta;
 
-        // Check Aggro
-        if (champion.team !== this.team) {
-            const dist = this.position.distanceTo(champion.mesh.position);
-            if (dist <= this.range) {
-                // Target Acquired
-                this.laser.visible = true;
+        // Targeting Logic
+        // Priority: 1. Enemy Minions, 2. Enemy Champion
+        let target = null;
 
-                // Update Laser position (local space)
-                // Tower is at (0,0,0) in group local space? No, group is at position.
-                // Laser points are local to group.
-                // Start: (0, 14, 0) - Crystal height
-                // End: Champion position relative to tower
-                const localChampPos = champion.mesh.position.clone().sub(this.position);
-                const positions = this.laser.geometry.attributes.position.array;
-                positions[3] = localChampPos.x;
-                positions[4] = localChampPos.y;
-                positions[5] = localChampPos.z;
-                this.laser.geometry.attributes.position.needsUpdate = true;
+        // Check Minions
+        let closestMinion = null;
+        let minMinionDist = Infinity;
 
-                // Fire
-                if (this.cooldown <= 0) {
-                    this.fire(champion, game);
-                    this.cooldown = this.fireRate;
+        if (game.minions) {
+            for (const minion of game.minions) {
+                if (minion.team !== this.team && !minion.stats.dead) {
+                    const dist = this.position.distanceTo(minion.mesh.position);
+                    if (dist <= this.range && dist < minMinionDist) {
+                        minMinionDist = dist;
+                        closestMinion = minion;
+                    }
                 }
-            } else {
-                this.laser.visible = false;
             }
+        }
+
+        if (closestMinion) {
+            target = closestMinion;
+        } else {
+            // Check Champion
+            if (champion.team !== this.team && !champion.stats?.dead) { // Champion needs stats too!
+                const dist = this.position.distanceTo(champion.mesh.position);
+                if (dist <= this.range) {
+                    target = champion;
+                }
+            }
+        }
+
+        if (target) {
+            // Target Acquired
+            this.laser.visible = true;
+
+            // Update Laser position
+            const localTargetPos = target.mesh.position.clone().sub(this.position);
+            const positions = this.laser.geometry.attributes.position.array;
+            positions[3] = localTargetPos.x;
+            positions[4] = localTargetPos.y;
+            positions[5] = localTargetPos.z;
+            this.laser.geometry.attributes.position.needsUpdate = true;
+
+            // Fire
+            if (this.cooldown <= 0) {
+                this.fire(target, game);
+                this.cooldown = this.fireRate;
+            }
+        } else {
+            this.laser.visible = false;
         }
     }
 
@@ -73,8 +110,14 @@ export class Tower {
             40, // Range (slightly more than aggro to chase)
             15, // Speed (Slow)
             this.color,
-            target.mesh // Homing target
+            target // Homing target (Unit)
         );
+        // Hack: Attach stats to projectile for damage calculation on hit?
+        // Or handle damage here? Projectile.js handles hit logic currently.
+        // Let's add damage to projectile.
+        projectile.damage = this.stats.attackDamage;
+        projectile.source = this;
+
         game.addProjectile(projectile);
     }
 
@@ -122,6 +165,15 @@ export class Tower {
 
             this.group.add(plate);
             this.plates.push(plate);
+        }
+    }
+
+    takeDamage(amount) {
+        applyDamage(this.stats, amount);
+        if (this.stats.dead) {
+            // Destroy tower visual
+            this.group.visible = false;
+            // Disable collider?
         }
     }
 }

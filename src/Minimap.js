@@ -47,7 +47,8 @@ export class Minimap {
         // Map world [-100, 100] to [0, size]
         // World (0,0) is Map (size/2, size/2)
         const mapX = (x + 100) / 200 * this.size;
-        const mapY = (z + 100) / 200 * this.size;
+        // Invert Y so positive world Z maps upward on the minimap
+        const mapY = this.size - ((z + 100) / 200 * this.size);
         return { x: mapX, y: mapY };
     }
 
@@ -57,7 +58,8 @@ export class Minimap {
         const x = clamp(mx, 0, this.size);
         const y = clamp(my, 0, this.size);
         const worldX = (x / this.size) * 200 - 100;
-        const worldZ = (y / this.size) * 200 - 100;
+        // Invert Y mapping back to world Z
+        const worldZ = ((this.size - y) / this.size) * 200 - 100;
         return new THREE.Vector3(worldX, 0, worldZ);
     }
 

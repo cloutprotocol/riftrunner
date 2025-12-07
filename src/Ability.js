@@ -5,6 +5,7 @@ export class AbilityManager {
     constructor(champion, scene) {
         this.champion = champion;
         this.scene = scene;
+        this.cooldownMultiplier = 1.0; // Global modifier from items/buffs
         this.abilities = {
             q: new QAbility(champion, scene),
             w: new WAbility(champion, scene),
@@ -15,7 +16,7 @@ export class AbilityManager {
     cast(key, mousePos) {
         const ability = this.abilities[key];
         if (ability && ability.isReady()) {
-            ability.activate(mousePos);
+            ability.activate(mousePos, this.cooldownMultiplier);
         }
     }
 
@@ -24,6 +25,14 @@ export class AbilityManager {
         for (const key in this.abilities) {
             this.abilities[key].update(delta);
         }
+    }
+
+    setCooldownMultiplier(multiplier) {
+        this.cooldownMultiplier = Math.max(0.1, multiplier);
+    }
+
+    getCooldownMultiplier() {
+        return this.cooldownMultiplier;
     }
 }
 
@@ -41,8 +50,8 @@ class Ability {
         return this.currentCooldown <= 0;
     }
 
-    activate(mousePos) {
-        this.currentCooldown = this.maxCooldown;
+    activate(mousePos, cooldownMultiplier = 1.0) {
+        this.currentCooldown = this.maxCooldown * cooldownMultiplier;
         this.onActivate(mousePos);
     }
 

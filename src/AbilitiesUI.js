@@ -48,11 +48,13 @@ export class AbilitiesUI {
 
     update() {
         const abilities = this.game.champion.abilityManager.abilities;
+        const mult = this.game.champion.abilityManager.getCooldownMultiplier();
         for (const key in abilities) {
             const ability = abilities[key];
             const slot = this.slots[key];
             if (slot) {
-                const pct = Math.max(0, ability.currentCooldown / ability.maxCooldown);
+                const effectiveMax = ability.maxCooldown * mult;
+                const pct = Math.max(0, ability.currentCooldown / effectiveMax);
                 slot.overlay.style.height = `${pct * 100}%`;
             }
         }

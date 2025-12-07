@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { Tower } from './Tower.js';
+import { Nexus } from './Nexus.js';
 
 export class Map {
-    constructor(scene) {
+    constructor(scene, game) {
         this.scene = scene;
+        this.game = game; // Need game for Nexus
         this.obstacles = [];
         this.towers = [];
+        this.nexuses = [];
         this.createMap();
     }
 
@@ -113,8 +116,18 @@ export class Map {
         this.scene.add(redBase);
         this.obstacles.push(new THREE.Box3().setFromObject(redBase));
 
+        // Nexus
+        this.createNexus(-90, 90, 'blue');
+        this.createNexus(90, -90, 'red');
+
         // Towers
         this.createTowers();
+    }
+
+    createNexus(x, z, team) {
+        const nexus = new Nexus(this.scene, new THREE.Vector3(x, 0, z), team, this.game);
+        this.nexuses.push(nexus);
+        this.obstacles.push(nexus.collider);
     }
 
     createTowers() {

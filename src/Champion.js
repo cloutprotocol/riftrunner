@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AbilityManager } from './Ability.js';
+import { createStats, applyDamage } from './Unit.js';
 
 export class Champion {
     constructor(scene, game) {
@@ -9,6 +10,9 @@ export class Champion {
         this.target = null;
         this.velocity = new THREE.Vector3();
         this.team = 'blue';
+
+        // Stats
+        this.stats = createStats(1000, 60, 10, 1.0, 30, 20); // HP, AD, Range, AS, Armor, Speed
 
         // Mesh (Cube)
         const geometry = new THREE.BoxGeometry(2, 4, 2);

@@ -1,0 +1,75 @@
+import * as THREE from 'three';
+import { createStats, applyDamage } from './Unit.js';
+
+export class Nexus {
+    constructor(scene, position, team, game) {
+        this.scene = scene;
+        this.position = position;
+        this.team = team;
+        this.game = game;
+
+        // Stats
+        this.stats = createStats(5000, 0, 0, 0, 0, 0); // 5000 HP, No attack
+
+        this.group = new THREE.Group();
+        this.group.position.copy(position);
+        this.scene.add(this.group);
+
+        // Visuals
+        const geometry = new THREE.BoxGeometry(8, 8, 8);
+        const color = team === 'blue' ? 0x0000ff : 0xff0000;
+        const material = new THREE.MeshStandardMaterial({
+            color: color,
+            emissive: color,
+            emissiveIntensity: 0.5,
+            roughness: 0.2,
+            metalness: 0.8
+        });
+        this.mesh = new THREE.Mesh(geometry, material);
+        this.mesh.position.y = 4;
+        this.mesh.castShadow = true;
+        this.mesh.receiveShadow = true;
+        this.group.add(this.mesh);
+
+        // Rotating Rings
+        const ringGeo = new THREE.TorusGeometry(6, 0.5, 16, 100);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        this.ring1 = new THREE.Mesh(ringGeo, ringMat);
+        this.ring1.position.y = 4;
+        this.group.add(this.ring1);
+
+        this.ring2 = new THREE.Mesh(ringGeo, ringMat);
+        this.ring2.position.y = 4;
+        this.ring2.rotation.x = Math.PI / 2;
+        this.group.add(this.ring2);
+
+        // Collider
+        this.collider = new THREE.Box3().setFromObject(this.group);
+    }
+
+    update(delta) {
+        if (this.stats.dead) return;
+
+        // Rotate rings
+        this.ring1.rotation.x += delta * 0.5;
+        this.ring1.rotation.y += delta * 0.3;
+        this.ring2.rotation.x += delta * 0.3;
+        this.ring2.rotation.z += delta * 0.5;
+    }
+
+    takeDamage(amount) {
+        applyDamage(this.stats, amount);
+        if (this.stats.dead) {
+            this.destroy();
+            this.game.gameOver(this.team === 'blue' ? 'red' : 'blue');
+        }
+    }
+
+    destroy() {
+        this.group.visible = false;
+        // Explosion VFX?
+        if (this.game.vfx) {
+            this.game.vfx.createExplosion(this.position, this.team === 'blue' ? 0x0000ff : 0xff0000);
+        }
+    }
+}
