@@ -76,10 +76,13 @@ export class WaveManager {
                 this.game.minions.push(m);
                 this.game.registerHoverable(m, m.mesh);
 
-                // Assign XP value based on type
+                // Assign XP/Gold value based on type
                 if (type === 'melee') m.xpValue = Balance.xp.perMeleeMinion;
                 else if (type === 'caster') m.xpValue = Balance.xp.perCasterMinion;
                 else if (type === 'siege') m.xpValue = Balance.xp.perSiegeMinion;
+                if (type === 'melee') m.goldValue = Balance.gold.melee;
+                else if (type === 'caster') m.goldValue = Balance.gold.caster;
+                else if (type === 'siege') m.goldValue = Balance.gold.siege;
 
                 // Slight random offset to avoid perfect stacking
                 m.mesh.position.x += (Math.random() - 0.5) * 1.5;

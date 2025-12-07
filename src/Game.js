@@ -180,20 +180,20 @@ export class Game {
         this.vfx.update(delta);
         this.waveManager.update(delta, this.gameTime);
 
-        // Update Minions
+        // Update Minions and prune dead/inactive to avoid stacking and perf issues
         for (let i = this.minions.length - 1; i >= 0; i--) {
             const minion = this.minions[i];
-            // Filter enemies: opposite team minions, towers, nexuses, and champion
+            if (!minion || minion.stats?.dead || !minion.active) {
+                this.minions.splice(i, 1);
+                continue;
+            }
             const enemies = [
-                ...this.minions.filter(m => m.team !== minion.team),
+                ...this.minions.filter(m => m.team !== minion.team && m !== minion),
                 ...this.map.towers.filter(t => t.team !== minion.team),
                 ...this.map.nexuses.filter(n => n.team !== minion.team)
             ];
 
-            // Only add champion if enemy
-            if (this.champion.team !== minion.team) {
-                enemies.push(this.champion);
-            }
+            if (this.champion.team !== minion.team) enemies.push(this.champion);
 
             minion.update(delta, enemies, this);
         }
@@ -253,9 +253,11 @@ export class Game {
         const starsCount = 2000;
         const posArray = new Float32Array(starsCount * 3);
 
-        for (let i = 0; i < starsCount * 3; i++) {
+        for (let i = 0; i < starsCount * 3; i += 3) {
             // Spread stars far out
-            posArray[i] = (Math.random() - 0.5) * 1000;
+            posArray[i] = (Math.random() - 0.5) * 1000; // x
+            posArray[i + 1] = -Math.random() * 400 - 50;  // y: -50 to -450 (below map)
+            posArray[i + 2] = (Math.random() - 0.5) * 1000; // z
         }
 
         starsGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));

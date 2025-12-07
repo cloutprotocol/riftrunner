@@ -23,8 +23,9 @@ export class Tower {
 
         this.createVisuals();
 
-        // XP value awarded on kill (to champion source)
+        // Rewards when destroyed
         this.xpValue = Balance.xp.perTower;
+        this.goldValue = Balance.gold.tower;
 
         // Health Bar (hidden until hover)
         this.healthBar = new HealthBar(this.group, {
@@ -78,37 +79,52 @@ export class Tower {
         if (this.cooldown > 0) this.cooldown -= delta;
 
         // Targeting Logic
-        // Priority: 1. Enemy Minions, 2. Enemy Champion
-        let target = null;
+        // Priority: 1. Current Target (Sticky), 2. Enemy Minions, 3. Enemy Champion
 
-        // Check Minions
-        let closestMinion = null;
-        let minMinionDist = Infinity;
+        // 1. Validate Current Target
+        if (this.target) {
+            const isDead = this.target.stats?.dead;
+            const pos = this.target.mesh ? this.target.mesh.position : this.target.position;
+            const dist = this.position.distanceTo(pos);
 
-        if (game.minions) {
-            for (const minion of game.minions) {
-                if (minion.team !== this.team && !minion.stats.dead) {
-                    const dist = this.position.distanceTo(minion.mesh.position);
-                    if (dist <= this.range && dist < minMinionDist) {
-                        minMinionDist = dist;
-                        closestMinion = minion;
+            if (isDead || dist > this.range || !this.target.active) {
+                this.target = null;
+            }
+        }
+
+        // 2. Find New Target if needed
+        if (!this.target) {
+            // Check Minions
+            let closestMinion = null;
+            let minMinionDist = Infinity;
+
+            if (game.minions) {
+                for (const minion of game.minions) {
+                    if (minion.team !== this.team && !minion.stats.dead) {
+                        const dist = this.position.distanceTo(minion.mesh.position);
+                        if (dist <= this.range && dist < minMinionDist) {
+                            minMinionDist = dist;
+                            closestMinion = minion;
+                        }
+                    }
+                }
+            }
+
+            if (closestMinion) {
+                this.target = closestMinion;
+            } else {
+                // Check Champion
+                // Ensure champion exists, is enemy, is alive, and is in range
+                if (champion && champion.mesh && champion.team !== this.team && !champion.stats?.dead) {
+                    const dist = this.position.distanceTo(champion.mesh.position);
+                    if (dist <= this.range) {
+                        this.target = champion;
                     }
                 }
             }
         }
 
-        if (closestMinion) {
-            target = closestMinion;
-        } else {
-            // Check Champion
-            // Ensure champion exists, is enemy, is alive, and is in range
-            if (champion && champion.mesh && champion.team !== this.team && !champion.stats?.dead) {
-                const dist = this.position.distanceTo(champion.mesh.position);
-                if (dist <= this.range) {
-                    target = champion;
-                }
-            }
-        }
+        const target = this.target; // Local var for rest of function
 
         if (target) {
             // Target Acquired
@@ -138,7 +154,12 @@ export class Tower {
 
     fire(target, game) {
         const startPos = this.position.clone().add(new THREE.Vector3(0, 14, 0));
-        const direction = new THREE.Vector3().subVectors(target.mesh.position, startPos).normalize();
+        // Use WORLD position of target (works for grouped minions)
+        let targetPos;
+        if (target?.group?.isObject3D) targetPos = target.group.position.clone();
+        else if (target?.mesh?.isObject3D) targetPos = target.mesh.getWorldPosition(new THREE.Vector3());
+        else targetPos = (target?.position?.clone ? target.position.clone() : new THREE.Vector3());
+        const direction = new THREE.Vector3().subVectors(targetPos, startPos).normalize();
 
         const projectile = new Projectile(
             this.scene,

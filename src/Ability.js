@@ -137,6 +137,32 @@ class QAbility extends Ability {
         projectile.damage = this.computeDamage();
         projectile.damageType = this.damageType;
         projectile.source = this.champion;
+        // Acquire a target in front within a small cone (minified turret behavior)
+        const game = this.champion.game;
+        if (game) {
+            const candidates = [
+                ...game.minions.filter(m => m.team !== this.champion.team && !m.stats.dead),
+                ...game.map.towers.filter(t => t.team !== this.champion.team && !t.stats.dead),
+                ...game.map.nexuses.filter(n => n.team !== this.champion.team && !n.stats.dead)
+            ];
+            const origin = this.champion.mesh.position.clone();
+            const fwd = direction.clone().normalize();
+            let best = null;
+            let bestDist = Infinity;
+            for (const e of candidates) {
+                const pos = (e.group?.position) || (e.mesh?.position) || e.position;
+                if (!pos) continue;
+                const to = new THREE.Vector3().subVectors(pos, origin);
+                const dist = to.length();
+                if (dist > this.range) continue;
+                to.normalize();
+                const dot = to.dot(fwd);
+                if (dot >= 0.6 && dist < bestDist) { // ~53° cone
+                    best = e; bestDist = dist;
+                }
+            }
+            if (best) projectile.target = best;
+        }
         this.champion.game.addProjectile(projectile);
 
         // Trigger Recoil Animation
@@ -221,6 +247,8 @@ class WAbility extends Ability {
                             if (e.stats?.dead && this.champion?.game?.champion === this.champion) {
                                 const xp = e.xpValue || 0;
                                 if (xp > 0) this.champion.gainXp(xp);
+                                const gold = e.goldValue || 0;
+                                if (gold > 0 && this.champion.game?.economy) this.champion.game.economy.addCoins(gold);
                             }
                         }
                     }
@@ -268,6 +296,8 @@ class EAbility extends Ability {
                     if (e.stats?.dead && this.champion?.game?.champion === this.champion) {
                         const xp = e.xpValue || 0;
                         if (xp > 0) this.champion.gainXp(xp);
+                        const gold = e.goldValue || 0;
+                        if (gold > 0 && this.champion.game?.economy) this.champion.game.economy.addCoins(gold);
                     }
                 }
             }
@@ -319,6 +349,32 @@ class RAbility extends Ability {
         projectile.damage = this.computeDamage();
         projectile.damageType = this.damageType;
         projectile.source = this.champion;
+        // Acquire best target in a narrow cone for R as well
+        const game = this.champion.game;
+        if (game) {
+            const candidates = [
+                ...game.minions.filter(m => m.team !== this.champion.team && !m.stats.dead),
+                ...game.map.towers.filter(t => t.team !== this.champion.team && !t.stats.dead),
+                ...game.map.nexuses.filter(n => n.team !== this.champion.team && !n.stats.dead)
+            ];
+            const origin = this.champion.mesh.position.clone();
+            const fwd = direction.clone().normalize();
+            let best = null;
+            let bestDist = Infinity;
+            for (const e of candidates) {
+                const pos = (e.group?.position) || (e.mesh?.position) || e.position;
+                if (!pos) continue;
+                const to = new THREE.Vector3().subVectors(pos, origin);
+                const dist = to.length();
+                if (dist > this.range) continue;
+                to.normalize();
+                const dot = to.dot(fwd);
+                if (dot >= 0.7 && dist < bestDist) { // narrower cone
+                    best = e; bestDist = dist;
+                }
+            }
+            if (best) projectile.target = best;
+        }
         this.champion.game.addProjectile(projectile);
     }
 }

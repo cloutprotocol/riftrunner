@@ -49,14 +49,9 @@ export class Projectile {
         }
 
         if (this.target) {
-            // Homing Logic
-            // If target is a Mesh (from old code), use it. If it's a Unit, use .mesh.
-            const targetMesh = this.target.mesh || this.target;
-            const targetPos = targetMesh.position.clone();
-            // targetPos.y = this.position.y; // REMOVED: Allow 3D homing to strike character center
-
+            // Homing toward target's WORLD position (works for units with groups)
+            const targetPos = this.getTargetWorldPosition();
             const dirToTarget = new THREE.Vector3().subVectors(targetPos, this.position).normalize();
-            // Steer towards target (perfect homing for now)
             this.direction.copy(dirToTarget);
         }
 
@@ -68,13 +63,12 @@ export class Projectile {
             this.destroy();
         }
 
-        // Simple collision check with target if homing
+        // Collision check with target using world coords + adaptive radius
         if (this.target) {
-            const targetMesh = this.target.mesh || this.target;
-            // Check distance to target center (assuming target is ~2 units tall, center at y=2)
-            // Champion mesh is at y=2, so target.position is center.
-            const dist = this.position.distanceTo(targetMesh.position);
-            if (dist < 1.5) { // Increased hit radius slightly
+            const targetPos = this.getTargetWorldPosition();
+            const dist = this.position.distanceTo(targetPos);
+            const hitRadius = this.getHitRadius(this.target);
+            if (dist <= hitRadius) {
                 this.destroy();
 
                 // Apply Damage via target API if available, else direct
@@ -85,7 +79,7 @@ export class Projectile {
                     dealt = applyDamage(this.target.stats, this.damage, this.damageType);
                 }
                 if (this.game && dealt > 0) {
-                    this.game.vfx.createDamageNumber(targetMesh.position, dealt, { color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b' });
+                    this.game.vfx.createDamageNumber(targetPos, dealt, { color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b' });
                 }
 
                 // Minion aggro: if a champion damages an enemy champion,
@@ -107,31 +101,64 @@ export class Projectile {
                 }
 
                 // Visual feedback: Flash target red
-                if (targetMesh.material && targetMesh.material.emissive) {
-                    const oldEmissive = targetMesh.material.emissive.getHex();
-                    targetMesh.material.emissive.setHex(0xff0000);
+                const flashObj = (this.target.mesh || this.target);
+                if (flashObj && flashObj.material && flashObj.material.emissive) {
+                    const oldEmissive = flashObj.material.emissive.getHex();
+                    flashObj.material.emissive.setHex(0xff0000);
                     setTimeout(() => {
-                        if (targetMesh && targetMesh.material) {
-                            targetMesh.material.emissive.setHex(oldEmissive);
+                        if (flashObj && flashObj.material) {
+                            flashObj.material.emissive.setHex(oldEmissive);
                         }
                     }, 100);
                 }
 
-                // Camera Shake & Explosion
+                // Explosion VFX only; camera shake handled in Champion.takeDamage
                 if (this.game) {
                     this.game.vfx.createExplosion(this.position, this.color);
-                    this.game.camera.shake(0.5, 0.2); // Intensity, Duration
                 }
 
-                // XP reward on kill if source is champion
+                // Rewards on kill if source is champion
                 if (this.target.stats && this.target.stats.dead && this.source && this.source === this.game?.champion) {
                     const xp = this.target.xpValue || 0;
                     if (xp > 0 && this.game?.champion?.gainXp) {
                         this.game.champion.gainXp(xp);
                     }
+                    const gold = this.target.goldValue || 0;
+                    if (gold > 0 && this.game?.economy) {
+                        this.game.economy.addCoins(gold);
+                    }
                 }
             }
         }
+    }
+
+    // Resolve the target's WORLD position robustly
+    getTargetWorldPosition() {
+        const temp = new THREE.Vector3();
+        if (!this.target) return this.position.clone();
+        if (this.target.group && this.target.group.isObject3D) {
+            return this.target.group.getWorldPosition(temp);
+        }
+        if (this.target.mesh && this.target.mesh.isObject3D) {
+            return this.target.mesh.getWorldPosition(temp);
+        }
+        if (this.target.position && this.target.position.isVector3) {
+            return this.target.position.clone();
+        }
+        if (this.target.isObject3D) {
+            return this.target.getWorldPosition(temp);
+        }
+        return this.position.clone();
+    }
+
+    // Approximate hit radius per target type for contact checks
+    getHitRadius(target) {
+        const name = target?.constructor?.name || '';
+        if (name === 'Minion') return 1.1;
+        if (name === 'Champion') return 1.4;
+        if (name === 'Tower') return 2.6;
+        if (name === 'Nexus') return 3.0;
+        return 1.2;
     }
 
     destroy() {

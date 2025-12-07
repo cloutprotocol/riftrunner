@@ -53,6 +53,19 @@ export class AbilitiesUI {
         this.manaBar.container.style.minWidth = '130px';
         this.resourcesRow.appendChild(this.hpBar.container);
         this.resourcesRow.appendChild(this.manaBar.container);
+        // Gold badge
+        this.goldEl = document.createElement('div');
+        this.goldEl.style.marginLeft = '8px';
+        this.goldEl.style.padding = '4px 8px';
+        this.goldEl.style.border = '1px solid #b18f47';
+        this.goldEl.style.borderRadius = '6px';
+        this.goldEl.style.color = 'gold';
+        this.goldEl.style.fontWeight = '700';
+        this.goldEl.style.fontSize = '12px';
+        this.goldEl.style.minWidth = '64px';
+        this.goldEl.style.textAlign = 'center';
+        this.goldEl.textContent = '0g';
+        this.resourcesRow.appendChild(this.goldEl);
         this.element.appendChild(this.resourcesRow);
     }
 
@@ -191,5 +204,9 @@ export class AbilitiesUI {
             this.manaBar.fill.style.width = `${mpPct * 100}%`;
             this.manaBar.label.innerText = `Mana: ${mana}/${maxMana}`;
         }
+
+        // Gold
+        const gold = this.game?.economy?.getCoins ? this.game.economy.getCoins() : 0;
+        if (this.goldEl) this.goldEl.textContent = `${gold}g`;
     }
 }

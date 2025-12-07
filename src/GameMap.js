@@ -26,7 +26,7 @@ export class GameMap {
         const laneMat = new THREE.MeshStandardMaterial({ color: 0x445566, roughness: 0.5 }); // Slate blue-grey
 
         // Mid Lane (Diagonal)
-        const midGeo = new THREE.PlaneGeometry(525, 22);
+        const midGeo = new THREE.PlaneGeometry(525, 14);
         const midLane = new THREE.Mesh(midGeo, laneMat);
         midLane.rotation.x = -Math.PI / 2;
         midLane.rotation.z = -Math.PI / 4;
@@ -36,7 +36,7 @@ export class GameMap {
 
         // Top Lane (Left + Top)
         // Left Strip
-        const leftGeo = new THREE.PlaneGeometry(22, 330);
+        const leftGeo = new THREE.PlaneGeometry(14, 330);
         const leftLane = new THREE.Mesh(leftGeo, laneMat);
         leftLane.rotation.x = -Math.PI / 2;
         leftLane.position.set(-165, 0.01, 0);
@@ -44,7 +44,7 @@ export class GameMap {
         this.scene.add(leftLane);
 
         // Top Strip
-        const topGeo = new THREE.PlaneGeometry(330, 22);
+        const topGeo = new THREE.PlaneGeometry(330, 14);
         const topLane = new THREE.Mesh(topGeo, laneMat);
         topLane.rotation.x = -Math.PI / 2;
         topLane.position.set(0, 0.01, -165);
@@ -53,7 +53,7 @@ export class GameMap {
 
         // Bot Lane (Bottom + Right)
         // Bottom Strip
-        const botGeo = new THREE.PlaneGeometry(330, 22);
+        const botGeo = new THREE.PlaneGeometry(330, 14);
         const botLane = new THREE.Mesh(botGeo, laneMat);
         botLane.rotation.x = -Math.PI / 2;
         botLane.position.set(0, 0.01, 165);
@@ -61,7 +61,7 @@ export class GameMap {
         this.scene.add(botLane);
 
         // Right Strip
-        const rightGeo = new THREE.PlaneGeometry(22, 330);
+        const rightGeo = new THREE.PlaneGeometry(14, 330);
         const rightLane = new THREE.Mesh(rightGeo, laneMat);
         rightLane.rotation.x = -Math.PI / 2;
         rightLane.position.set(165, 0.01, 0);
@@ -69,7 +69,7 @@ export class GameMap {
         this.scene.add(rightLane);
 
         // River (Diagonal crossing Mid)
-        const riverGeo = new THREE.PlaneGeometry(600, 30);
+        const riverGeo = new THREE.PlaneGeometry(600, 24); // Slightly narrower river too
         const riverMat = new THREE.MeshStandardMaterial({ color: 0x113355, roughness: 0.2 }); // Deep water blue
         const river = new THREE.Mesh(riverGeo, riverMat);
         river.rotation.x = -Math.PI / 2;
@@ -81,22 +81,36 @@ export class GameMap {
         // Jungle Walls (Obstacles)
         const wallMat = new THREE.MeshStandardMaterial({ color: 0x151515 }); // Dark walls
 
-        // Helper to create jungle blocks
-        const createJungleBlock = (x, z, w, d) => {
-            this.createObstacle(new THREE.BoxGeometry(w, 15, d), x, 7.5, z, wallMat);
+        // Helper to create jungle quadrants (hollow center)
+        const createJungleQuadrant = (cx, cz) => {
+            // 4 blocks at corners of the 90x90 area
+            // Block size 35x35, offset +/- 27.5
+            const size = 35;
+            const offset = 27.5;
+            const h = 15;
+
+            const geo = new THREE.BoxGeometry(size, h, size);
+
+            this.createObstacle(geo, cx - offset, h / 2, cz - offset, wallMat);
+            this.createObstacle(geo, cx + offset, h / 2, cz - offset, wallMat);
+            this.createObstacle(geo, cx - offset, h / 2, cz + offset, wallMat);
+            this.createObstacle(geo, cx + offset, h / 2, cz + offset, wallMat);
         };
 
-        // Quadrant 1 (Top-Left Jungle)
-        createJungleBlock(-75, -75, 90, 90);
+        // Jungle - Large Diamond Nodes
+        // Q1 (Top-Left)
+        this.createDiamondObstacle(-75, -75, 50);
+        // Q4 (Bot-Right)
+        this.createDiamondObstacle(75, 75, 50);
 
-        // Quadrant 2 (Top-Right Jungle)
-        createJungleBlock(75, -75, 90, 90);
+        // Add some smaller diamonds to "carve" more interesting shapes?
+        this.createDiamondObstacle(-40, -100, 20);
+        this.createDiamondObstacle(-100, -40, 20);
 
-        // Quadrant 3 (Bot-Left Jungle)
-        createJungleBlock(-75, 75, 90, 90);
+        this.createDiamondObstacle(40, 100, 20);
+        this.createDiamondObstacle(100, 40, 20);
 
-        // Quadrant 4 (Bot-Right Jungle)
-        createJungleBlock(75, 75, 90, 90);
+        // Removed Q2 and Q3 as they block the diagonal Mid Lane
 
         // Outer Boundaries - Lowered
         this.createObstacle(new THREE.BoxGeometry(390, 4, 10), 0, 2, -195, wallMat); // Top
@@ -139,45 +153,72 @@ export class GameMap {
     }
 
     createTowers() {
+        // Offset distance from lane center
+        const offset = 14;
+        const diagOffset = 10; // approx 14 / sqrt(2)
+
         // Blue Team (Bottom Left)
-        // Mid Lane
-        this.createTower(-112, 112, 'blue'); // Inhibitor Tower
-        this.createTower(-60, 60, 'blue');   // Inner
-        this.createTower(-15, 15, 'blue');   // Outer
+        // Mid Lane - Offset to Top-Right side (+x, +z relative to lane? No, perpendicular)
+        // Lane dir: (+1, -1). Perp: (+1, +1).
+        this.createTower(-112 + diagOffset, 112 + diagOffset, 'blue'); // Inhibitor
+        this.createTower(-60 + diagOffset, 60 + diagOffset, 'blue');   // Inner
+        // this.createTower(-15 + diagOffset, 15 + diagOffset, 'blue');   // Outer (Removed to prevent center clash)
 
-        // Top Lane
-        this.createTower(-165, 90, 'blue'); // Inhibitor
-        this.createTower(-165, 0, 'blue');   // Inner
-        this.createTower(-165, -75, 'blue'); // Outer
+        // Top Lane - Offset to Right (+x)
+        this.createTower(-165 + offset, 90, 'blue'); // Inhibitor
+        this.createTower(-165 + offset, 0, 'blue');   // Inner
+        this.createTower(-165 + offset, -75, 'blue'); // Outer
 
-        // Bot Lane
-        this.createTower(-90, 165, 'blue'); // Inhibitor
-        this.createTower(0, 165, 'blue');    // Inner
-        this.createTower(75, 165, 'blue');  // Outer
+        // Bot Lane - Offset to Top (-z)
+        this.createTower(-90, 165 - offset, 'blue'); // Inhibitor
+        this.createTower(0, 165 - offset, 'blue');    // Inner
+        this.createTower(75, 165 - offset, 'blue');  // Outer
 
-        // Nexus Towers
-        this.createTower(-140, 160, 'blue');
-        this.createTower(-160, 140, 'blue');
+        // Nexus Towers (Gate)
+        this.createTower(-130, 150, 'blue');
+        this.createTower(-150, 130, 'blue');
 
         // Red Team (Top Right)
-        // Mid Lane
-        this.createTower(112, -112, 'red'); // Inhibitor
-        this.createTower(60, -60, 'red');   // Inner
-        this.createTower(15, -15, 'red');   // Outer
+        // Mid Lane - Offset to Bot-Left side (-x, -z) to match? Or same side?
+        // Let's keep them on the "North" side of the lane (Top-Right side).
+        // So same offset (+1, +1).
+        this.createTower(112 + diagOffset, -112 + diagOffset, 'red'); // Inhibitor
+        this.createTower(60 + diagOffset, -60 + diagOffset, 'red');   // Inner
+        // this.createTower(15 + diagOffset, -15 + diagOffset, 'red');   // Outer (Removed to prevent center clash)
 
-        // Top Lane
-        this.createTower(90, -165, 'red'); // Inhibitor
-        this.createTower(0, -165, 'red');   // Inner
-        this.createTower(-75, -165, 'red'); // Outer
+        // Top Lane - Offset to Right (+x) (Inner side)
+        // Wait, Red Top is on the Left of the map? No, Red is Top-Right.
+        // Red "Top" lane path goes from Red Base (165, -165) to Top-Left (-165, -165).
+        // So it's the Top Strip.
+        // Offset to Bottom (+z) (Inner side)
+        this.createTower(90, -165 + offset, 'red'); // Inhibitor
+        this.createTower(0, -165 + offset, 'red');   // Inner
+        this.createTower(-75, -165 + offset, 'red'); // Outer
 
-        // Bot Lane
-        this.createTower(165, -90, 'red'); // Inhibitor
-        this.createTower(165, 0, 'red');    // Inner
-        this.createTower(165, 75, 'red');  // Outer
+        // Bot Lane - Red Bot path goes from Red Base to Bot-Right (165, 165).
+        // So it's the Right Strip.
+        // Offset to Left (-x) (Inner side)
+        this.createTower(165 - offset, -90, 'red'); // Inhibitor
+        this.createTower(165 - offset, 0, 'red');    // Inner
+        this.createTower(165 - offset, 75, 'red');  // Outer
 
         // Nexus Towers
-        this.createTower(140, -160, 'red');
-        this.createTower(160, -140, 'red');
+        this.createTower(130, -150, 'red');
+        this.createTower(150, -130, 'red');
+    }
+
+    createDiamondObstacle(x, z, size) {
+        const geo = new THREE.BoxGeometry(size, 15, size);
+        const mat = new THREE.MeshStandardMaterial({ color: 0x151515 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, 7.5, z);
+        mesh.rotation.y = Math.PI / 4; // Diamond
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.scene.add(mesh);
+
+        const box = new THREE.Box3().setFromObject(mesh);
+        this.obstacles.push(box);
     }
 
     createTower(x, z, team) {

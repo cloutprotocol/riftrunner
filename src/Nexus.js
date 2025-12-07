@@ -17,6 +17,7 @@ export class Nexus {
         this.group.position.copy(position);
         this.scene.add(this.group);
         this.xpValue = Balance.xp.perNexus;
+        this.goldValue = Balance.gold.nexus;
 
         // Visuals
         const geometry = new THREE.BoxGeometry(8, 8, 8);

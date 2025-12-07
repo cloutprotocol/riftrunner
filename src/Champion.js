@@ -191,6 +191,11 @@ export class Champion {
 
         const dealt = applyDamage(this.stats, amount, type);
 
+        // Only shake the camera when the local champion takes damage
+        if (dealt > 0 && this.game?.camera) {
+            this.game.camera.shake(0.5, 0.2);
+        }
+
         if (this.stats.dead) {
             this.die();
         }

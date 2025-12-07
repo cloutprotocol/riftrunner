@@ -11,7 +11,7 @@ export const Balance = {
 
   minionTemplates: {
     melee: {
-      baseHp: 400,
+      baseHp: 500, // Increased for ~4 tower hits
       hpPerInterval: 25,
       baseAd: 20,
       adPerInterval: 2,
@@ -22,7 +22,7 @@ export const Balance = {
       moveSpeed: 6.0,
     },
     caster: {
-      baseHp: 260,
+      baseHp: 300, // Increased for ~2 tower hits
       hpPerInterval: 15,
       baseAd: 26,
       adPerInterval: 3,
@@ -33,7 +33,7 @@ export const Balance = {
       moveSpeed: 6.0,
     },
     siege: {
-      baseHp: 700,
+      baseHp: 800,
       hpPerInterval: 40,
       baseAd: 35,
       adPerInterval: 4,
@@ -61,7 +61,7 @@ export const Balance = {
     outer: {
       baseHp: 2500,
       hpPerMinute: 50,
-      baseAd: 120,
+      baseAd: 150, // Increased to 150
       adPerMinute: 8,
       baseArmor: 25,
       armorPerMinute: 1,
@@ -96,6 +96,16 @@ export const Balance = {
     perNexus: 500,
     killBase: 150,
     assistBase: 100,
+  },
+
+  gold: {
+    melee: 21,
+    caster: 14,
+    siege: 60,
+    tower: 250,
+    nexus: 0,
+    killBase: 300,
+    assistBase: 150,
   },
 };
 

@@ -39,10 +39,23 @@ export class Camera {
         window.addEventListener('touchstart', (e) => this.onTouchStart(e), { passive: false });
         window.addEventListener('touchmove', (e) => this.onTouchMove(e), { passive: false });
 
+        // Mode: 'isometric' or 'fps'
+        this.mode = 'isometric';
+        this.fpsOffset = new THREE.Vector3(0, 3, 0); // Head height
+        this.fpsLookAtOffset = new THREE.Vector3(0, 3, 10); // Look forward
+
         this.update(true); // Force immediate update first time
     }
 
+    toggleFPS() {
+        this.mode = this.mode === 'isometric' ? 'fps' : 'isometric';
+        if (this.mode === 'fps') {
+            this.follow = true; // Force follow in FPS
+        }
+    }
+
     onScroll(event) {
+        if (this.mode === 'fps') return; // No zoom in FPS
         const zoomSpeed = 0.001;
         this.targetZoom += event.deltaY * zoomSpeed;
         this.targetZoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoom));
@@ -100,6 +113,35 @@ export class Camera {
     }
 
     update(force = false) {
+        if (this.mode === 'fps') {
+            if (this.targetMesh) {
+                // Position at head height
+                const headPos = this.targetMesh.position.clone().add(this.fpsOffset);
+                this.instance.position.copy(headPos);
+
+                // Look forward relative to champion rotation
+                // We assume champion mesh rotation.y is the facing direction
+                const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.targetMesh.rotation.y);
+                const lookTarget = headPos.clone().add(forward);
+
+                // Or just use the champion's lookAt target if available? 
+                // Champion.js uses lookAt(target), so rotation is correct.
+                // But we want to look slightly down or straight?
+                // Let's look at where the champion is looking + some distance
+
+                // Actually, let's just use the rotation of the mesh
+                this.instance.quaternion.copy(this.targetMesh.quaternion);
+                // Adjust for camera needing to look -Z by default? 
+                // ThreeJS cameras look down -Z. If champion looks +Z, we might need rotation.
+                // Usually characters look +Z.
+
+                // Let's try simple lookAt first
+                const targetLook = this.targetMesh.position.clone().add(new THREE.Vector3(0, 3, 0)).add(forward.multiplyScalar(10));
+                this.instance.lookAt(targetLook);
+            }
+            return;
+        }
+
         const focus = this.getFocusPoint();
         if (focus) {
             // Smooth Zoom

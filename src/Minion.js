@@ -61,11 +61,14 @@ export class Minion {
         // Champion aggro
         this.aggroTarget = null; // champion reference
         this.aggroTimer = 0; // seconds remaining
-        this.aggroRange = 20; // perception range
+        this.aggroRange = 14; // perception range (tightened to prevent premature aggro)
 
         // Stuck detection (XZ-plane)
         this._lastFlat = new THREE.Vector3(this.group.position.x, 0, this.group.position.z);
         this._stuckTime = 0;
+
+        // Spawn grace: ignore aggro/attacks for a short time to avoid "out of gate" skirmishes
+        this.spawnGrace = 1.2; // seconds
     }
 
     update(delta, enemies, game) {
@@ -76,10 +79,12 @@ export class Minion {
         this.healthBar.update(game.camera.instance);
 
         if (this.attackCooldown > 0) this.attackCooldown -= delta;
+        if (this.spawnGrace > 0) this.spawnGrace -= delta;
 
         // 1. Target Acquisition
-        if (!this.target || this.target.stats?.dead) {
-            this.target = this.findTarget(enemies, game);
+        if ((!this.target || this.target.stats?.dead)) {
+            // During spawn grace, do not acquire targets yet (still move out of base)
+            this.target = this.spawnGrace > 0 ? null : this.findTarget(enemies, game);
         }
 
         // 2. Behavior
@@ -87,7 +92,7 @@ export class Minion {
             const targetPos = this.getTargetPosition(this.target);
             const dist = this.group.position.distanceTo(targetPos);
 
-            if (dist <= this.stats.attackRange) {
+            if (dist <= this.stats.attackRange && this.spawnGrace <= 0) {
                 if (this.attackCooldown <= 0) {
                     this.attack(this.target, game);
                     this.attackCooldown = 1 / this.stats.attackSpeed;
@@ -150,28 +155,27 @@ export class Minion {
         direction.y = 0;
         direction.normalize();
 
-        // 2. Separation (Avoid crowding friends)
+        // 2. Separation (Avoid crowding) — prefer separating from allies strongly, enemies lightly
         const separation = new THREE.Vector3();
-        let count = 0;
+        let wsum = 0;
         if (game && game.minions) {
             for (const other of game.minions) {
                 if (other === this || !other.active || other.stats.dead) continue;
-                if (other.team !== this.team) continue; // Only separate from friends
-
                 const dist = currentPos.distanceTo(other.group.position);
-                if (dist < 2.5) { // Separation radius
+                if (dist < 3.0) { // Separation radius (increased)
                     const push = new THREE.Vector3().subVectors(currentPos, other.group.position);
                     push.y = 0;
-                    push.normalize().divideScalar(Math.max(0.01, dist));
+                    const weight = other.team === this.team ? 1.0 : 0.35; // avoid allies more than enemies
+                    push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.15, dist));
                     separation.add(push);
-                    count++;
+                    wsum += weight;
                 }
             }
         }
 
-        if (count > 0) {
-            separation.divideScalar(count).normalize();
-            direction.addScaledVector(separation, 0.5).normalize();
+        if (wsum > 0) {
+            separation.divideScalar(wsum);
+            direction.addScaledVector(separation, 2.0).normalize(); // Increased weight
         }
 
         const moveDist = this.stats.moveSpeed * delta;
@@ -274,22 +278,31 @@ export class Minion {
         }
         if (closest) return closest;
 
-        // 3) Otherwise, enemy structures (towers, nexus)
+        // 3) Otherwise, enemy structures (towers, nexus) — but never during spawn grace, and only when no enemy minions nearby
         minDist = Infinity;
         let closestStructure = null;
-        for (const enemy of enemies) {
-            const ctor = enemy.constructor?.name;
-            if (ctor !== 'Tower' && ctor !== 'Nexus') continue;
-            if (enemy.stats?.dead) continue;
-            const d = here.distanceTo(this.getTargetPosition(enemy));
-            if (d < this.aggroRange * 1.5 && d < minDist) {
-                minDist = d;
-                closestStructure = enemy;
+        if (this.spawnGrace <= 0) {
+            for (const enemy of enemies) {
+                const ctor = enemy.constructor?.name;
+                if (ctor !== 'Tower' && ctor !== 'Nexus') continue;
+                if (enemy.stats?.dead) continue;
+                const d = here.distanceTo(this.getTargetPosition(enemy));
+                if (d < this.aggroRange * 1.5 && d < minDist) {
+                    minDist = d;
+                    closestStructure = enemy;
+                }
             }
         }
         if (closestStructure) return closestStructure;
 
-        // 4) Do NOT target champions by default
+        // 4) Fallback: target enemy champion in range (prototype simplification)
+        for (const enemy of enemies) {
+            if (enemy === game?.champion && enemy.team !== this.team && !enemy.stats?.dead) {
+                const d = here.distanceTo(this.getTargetPosition(enemy));
+                if (d < this.aggroRange) return enemy;
+            }
+        }
+
         return null;
     }
 
@@ -336,4 +349,3 @@ export class Minion {
         // Dispose geometries/materials if needed, but simple remove is okay for now
     }
 }
-
