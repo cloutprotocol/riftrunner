@@ -1,0 +1,129 @@
+import * as THREE from 'three';
+import { AbilityManager } from './Ability.js';
+
+export class Champion {
+    constructor(scene) {
+        this.scene = scene;
+        this.speed = 20; // units per second
+        this.target = null;
+        this.velocity = new THREE.Vector3();
+
+        // Mesh (Cube)
+        const geometry = new THREE.BoxGeometry(2, 4, 2);
+        const material = new THREE.MeshStandardMaterial({ color: 0xffff00 });
+        this.mesh = new THREE.Mesh(geometry, material);
+        this.mesh.position.set(0, 2, 0); // Start at Mid Lane (Center) to avoid collision
+        this.mesh.castShadow = true;
+        this.mesh.receiveShadow = true;
+        this.scene.add(this.mesh);
+
+        // Abilities
+        this.abilityManager = new AbilityManager(this, this.scene);
+
+        // Collider (Dynamic)
+        this.collider = new THREE.Box3();
+        this.updateCollider();
+
+        // Target Marker (Destination)
+        const markerGeo = new THREE.RingGeometry(0.5, 1, 16);
+        const markerMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, side: THREE.DoubleSide, transparent: true, opacity: 0.5 });
+        this.marker = new THREE.Mesh(markerGeo, markerMat);
+        this.marker.rotation.x = -Math.PI / 2;
+        this.marker.visible = false;
+        this.scene.add(this.marker);
+
+        // Selection Ring (Footprint)
+        const ringGeo = new THREE.RingGeometry(1.2, 1.4, 32);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xffff00, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
+        this.selectionRing = new THREE.Mesh(ringGeo, ringMat);
+        this.selectionRing.rotation.x = -Math.PI / 2;
+        this.selectionRing.position.y = 0.05;
+        this.scene.add(this.selectionRing);
+    }
+
+    setTarget(point) {
+        this.target = point.clone();
+        this.marker.position.copy(point);
+        this.marker.position.y = 0.1;
+        this.marker.visible = true;
+    }
+
+    update(delta, obstacles) {
+        // Update Abilities
+        this.abilityManager.update(delta);
+
+        // Update Selection Ring
+        this.selectionRing.position.x = this.mesh.position.x;
+        this.selectionRing.position.z = this.mesh.position.z;
+
+        if (!this.target) return;
+
+        const currentPos = this.mesh.position.clone();
+        const direction = new THREE.Vector3().subVectors(this.target, currentPos);
+        const distance = direction.length();
+
+        if (distance < 0.5) {
+            this.target = null;
+            this.marker.visible = false;
+            return;
+        }
+
+        direction.normalize();
+
+        // Rotate to face target (Project to XZ plane to avoid tilting)
+        const lookTarget = this.mesh.position.clone().add(direction);
+        lookTarget.y = this.mesh.position.y; // Force same height
+        this.mesh.lookAt(lookTarget);
+
+        const moveDistance = this.speed * delta;
+
+        // Sliding Collision: Try moving X and Z independently
+        const nextPos = currentPos.clone();
+
+        // Try X movement
+        const nextPosX = nextPos.clone();
+        nextPosX.x += direction.x * moveDistance;
+        if (!this.checkCollision(nextPosX, obstacles)) {
+            nextPos.x = nextPosX.x;
+        }
+
+        // Try Z movement
+        const nextPosZ = nextPos.clone();
+        nextPosZ.z += direction.z * moveDistance;
+        if (!this.checkCollision(nextPosZ, obstacles)) {
+            nextPos.z = nextPosZ.z;
+        }
+
+        // If we couldn't move at all (stuck), stop
+        if (nextPos.equals(currentPos)) {
+            // Optional: check if we are really close to target?
+            // For now, if blocked on both axes, we stop.
+            // But maybe we just keep trying?
+            // If we are blocked, we might want to clear target if we are "close enough" or just stuck?
+            // Let's just update position. If it didn't change, effectively we stopped.
+        }
+
+        this.mesh.position.copy(nextPos);
+        this.updateCollider();
+    }
+
+    updateCollider() {
+        this.collider.setFromObject(this.mesh);
+        // Shrink slightly to avoid getting stuck on edges? Or keep strict.
+        // Box3.setFromObject includes the full mesh.
+    }
+
+    checkCollision(nextPos, obstacles) {
+        // Create a temp box at nextPos
+        const tempMesh = this.mesh.clone();
+        tempMesh.position.copy(nextPos);
+        const tempBox = new THREE.Box3().setFromObject(tempMesh);
+
+        for (const obstacle of obstacles) {
+            if (tempBox.intersectsBox(obstacle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
