@@ -22,18 +22,21 @@ export class Nexus {
         // Visuals
         const geometry = new THREE.BoxGeometry(8, 8, 8);
         const color = team === 'blue' ? 0x0000ff : 0xff0000;
-        const material = new THREE.MeshStandardMaterial({
+        const material = new THREE.MeshToonMaterial({
             color: color,
             emissive: color,
-            emissiveIntensity: 0.5,
-            roughness: 0.2,
-            metalness: 0.8
+            emissiveIntensity: 0.5
         });
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.position.y = 4;
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
         this.group.add(this.mesh);
+
+        // Outline
+        const edges = new THREE.EdgesGeometry(geometry);
+        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff }));
+        this.mesh.add(line);
 
         // Rotating Rings
         const ringGeo = new THREE.TorusGeometry(6, 0.5, 16, 100);

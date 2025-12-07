@@ -175,6 +175,10 @@ export class Tower {
         // Let's add damage to projectile.
         projectile.damage = this.stats.attackDamage;
         projectile.source = this;
+        projectile.homingStrength = 0.3;
+        projectile.radius = 0.9;
+        projectile.hitEnemies = true;
+        projectile.destroyOnHit = true;
 
         game.addProjectile(projectile);
     }
@@ -182,25 +186,42 @@ export class Tower {
     createVisuals() {
         // Base
         const baseGeo = new THREE.CylinderGeometry(3, 4, 10, 8);
-        const baseMat = new THREE.MeshStandardMaterial({ color: 0x444444 });
+        // Dark Toon material
+        const baseMat = new THREE.MeshToonMaterial({ color: 0x222222 });
         const base = new THREE.Mesh(baseGeo, baseMat);
         base.position.y = 5;
         base.castShadow = true;
         base.receiveShadow = true;
         this.group.add(base);
 
+        // Outline for Base
+        const baseEdges = new THREE.EdgesGeometry(baseGeo);
+        const baseLine = new THREE.LineSegments(baseEdges, new THREE.LineBasicMaterial({ color: this.color }));
+        base.add(baseLine);
+
         // Crystal (Head)
         const crystalGeo = new THREE.OctahedronGeometry(2);
-        const crystalMat = new THREE.MeshStandardMaterial({ color: this.color, emissive: this.color, emissiveIntensity: 0.5 });
+        const crystalMat = new THREE.MeshToonMaterial({ color: this.color, emissive: this.color, emissiveIntensity: 2.0 });
         this.crystal = new THREE.Mesh(crystalGeo, crystalMat);
         this.crystal.position.y = 14;
         this.crystal.castShadow = true;
         this.group.add(this.crystal);
 
+        // Crystal Light (Glow)
+        const crystalLight = new THREE.PointLight(this.color, 1.5, 12);
+        crystalLight.position.set(0, 0, 0);
+        this.crystal.add(crystalLight);
+
+        // Crystal Outline
+        const crystalEdges = new THREE.EdgesGeometry(crystalGeo);
+        const crystalLine = new THREE.LineSegments(crystalEdges, new THREE.LineBasicMaterial({ color: 0xffffff }));
+        this.crystal.add(crystalLine);
+
         // Armor Plates (5 around the base)
         this.plates = [];
         const plateGeo = new THREE.BoxGeometry(2, 6, 0.5);
-        const plateMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.8, roughness: 0.2 });
+        const plateMat = new THREE.MeshToonMaterial({ color: 0x111111 });
+        const plateEdges = new THREE.EdgesGeometry(plateGeo);
 
         for (let i = 0; i < 5; i++) {
             const angle = (i / 5) * Math.PI * 2;
@@ -220,6 +241,10 @@ export class Tower {
 
             plate.castShadow = true;
             plate.receiveShadow = true;
+
+            // Add outline to plate
+            const plateLine = new THREE.LineSegments(plateEdges, new THREE.LineBasicMaterial({ color: this.color }));
+            plate.add(plateLine);
 
             this.group.add(plate);
             this.plates.push(plate);

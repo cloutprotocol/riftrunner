@@ -23,22 +23,41 @@ export class Minion {
         const baseColor = team === 'blue' ? 0x3b6cff : 0xff3b3b;
         let geometry;
         let material;
+
+        // Use Toon material for noir look
+        const toonMat = (col) => new THREE.MeshToonMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 0.2
+        });
+
         if (this.type === 'melee') {
             geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-            material = new THREE.MeshStandardMaterial({ color: baseColor });
+            material = toonMat(baseColor);
         } else if (this.type === 'caster') {
             geometry = new THREE.ConeGeometry(0.9, 1.6, 6);
-            material = new THREE.MeshStandardMaterial({ color: baseColor, emissive: baseColor, emissiveIntensity: 0.2 });
+            material = toonMat(baseColor);
         } else if (this.type === 'siege') {
             geometry = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
-            material = new THREE.MeshStandardMaterial({ color: 0xffaa00, metalness: 0.6, roughness: 0.3 });
+            material = toonMat(0xffaa00);
         } else {
             geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-            material = new THREE.MeshStandardMaterial({ color: baseColor });
+            material = toonMat(baseColor);
         }
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
+
+        // Add Outline
+        const edges = new THREE.EdgesGeometry(geometry);
+        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000 })); // Black outline for units? Or white?
+        // User asked for "monotone black and white cross hatch". 
+        // Let's try White outline for visibility against dark ground, or Black if unit is bright.
+        // Units are colored (Blue/Red). White outline might look "Tron". Black outline looks "Cartoon".
+        // Given the dark map, White or bright Grey outline is better for visibility.
+        line.material.color.setHex(0xffffff);
+        this.mesh.add(line);
+
         this.group.add(this.mesh);
 
         // Collider

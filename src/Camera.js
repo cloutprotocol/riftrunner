@@ -112,30 +112,27 @@ export class Camera {
         this.shakeDuration = duration;
     }
 
+    pulseZoom(amount = 0.2, duration = 0.2) {
+        this.pulseAmount = amount;
+        this.pulseTime = duration;
+        this.pulseElapsed = 0;
+    }
+
     update(force = false) {
+        // We need delta for shake, but update() signature in Game.js is update(delta, walls).
+        // Wait, Game.js calls camera.update() without arguments.
+        // I need to update Game.js to pass delta to camera.update(delta).
+        // For now, I'll assume delta is passed or use a fixed value if not.
+        // Actually, let's change the signature to update(delta).
+        const delta = typeof force === 'number' ? force : 0.016;
+        const isForce = typeof force === 'boolean' ? force : false;
+
         if (this.mode === 'fps') {
             if (this.targetMesh) {
-                // Position at head height
                 const headPos = this.targetMesh.position.clone().add(this.fpsOffset);
                 this.instance.position.copy(headPos);
-
-                // Look forward relative to champion rotation
-                // We assume champion mesh rotation.y is the facing direction
-                const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.targetMesh.rotation.y);
-                const lookTarget = headPos.clone().add(forward);
-
-                // Or just use the champion's lookAt target if available? 
-                // Champion.js uses lookAt(target), so rotation is correct.
-                // But we want to look slightly down or straight?
-                // Let's look at where the champion is looking + some distance
-
-                // Actually, let's just use the rotation of the mesh
                 this.instance.quaternion.copy(this.targetMesh.quaternion);
-                // Adjust for camera needing to look -Z by default? 
-                // ThreeJS cameras look down -Z. If champion looks +Z, we might need rotation.
-                // Usually characters look +Z.
-
-                // Let's try simple lookAt first
+                const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.targetMesh.rotation.y);
                 const targetLook = this.targetMesh.position.clone().add(new THREE.Vector3(0, 3, 0)).add(forward.multiplyScalar(10));
                 this.instance.lookAt(targetLook);
             }
@@ -144,8 +141,23 @@ export class Camera {
 
         const focus = this.getFocusPoint();
         if (focus) {
+            // Pulse Zoom Logic
+            let pulseOffset = 0;
+            if (this.pulseTime > 0 && this.pulseElapsed < this.pulseTime) {
+                this.pulseElapsed += delta;
+                const progress = this.pulseElapsed / this.pulseTime;
+                // Sine wave pulse: 0 -> 1 -> 0
+                pulseOffset = Math.sin(progress * Math.PI) * this.pulseAmount;
+            }
+
             // Smooth Zoom
-            this.currentZoom += (this.targetZoom - this.currentZoom) * 0.1;
+            const targetZ = this.targetZoom - pulseOffset; // Zoom in means smaller value? No, offset multiplier.
+            // this.offset = baseOffset * zoom. So smaller zoom = closer? 
+            // Usually zoom 1.0 is normal. Zoom 0.5 is closer. Zoom 2.0 is far.
+            // So pulseZoom(0.2) should probably make it 0.8 (closer).
+            // Let's say pulseZoom(0.2) means zoom * (1.0 - 0.2).
+
+            this.currentZoom += (targetZ - this.currentZoom) * 0.1;
 
             // Calculate offset based on zoom
             this.offset.copy(this.baseOffset).multiplyScalar(this.currentZoom);
@@ -153,22 +165,21 @@ export class Camera {
             const targetPos = focus;
             const desiredPos = targetPos.clone().add(this.offset);
 
-            if (force) {
+            if (isForce) {
                 this.instance.position.copy(desiredPos);
             } else {
-                // Smooth Follow
                 this.instance.position.lerp(desiredPos, this.smoothSpeed);
             }
 
             this.instance.lookAt(targetPos);
 
-            // Apply Shake
+            // Apply Shake (Delta-based)
             if (this.shakeDuration > 0) {
                 const shakeX = (Math.random() - 0.5) * this.shakeIntensity;
                 const shakeY = (Math.random() - 0.5) * this.shakeIntensity;
                 const shakeZ = (Math.random() - 0.5) * this.shakeIntensity;
                 this.instance.position.add(new THREE.Vector3(shakeX, shakeY, shakeZ));
-                this.shakeDuration -= 0.016; // Approx delta
+                this.shakeDuration -= delta;
             }
         }
     }

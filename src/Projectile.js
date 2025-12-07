@@ -10,16 +10,23 @@ export class Projectile {
         this.range = range;
         this.speed = speed;
         this.color = color;
-        this.target = target; // Object3D to follow (actually Unit object usually, but here we passed mesh in Tower.js)
-        // Wait, Tower.js passed `target.mesh`. We need `target` (the Unit) to access stats.
-        // Let's fix Tower.js later or handle it here.
-        // Ideally target is the Unit.
+        this.target = target;
 
         this.active = true;
         this.game = null; // Injected by Game.addProjectile
         this.damage = 0; // Set by source
         this.source = null;
         this.damageType = 'physical';
+
+        // Physics & Behavior
+        this.radius = 1.0;
+        this.gravity = 0;
+        this.velocityY = 0;
+        this.homingStrength = 0; // 0 = linear, 1 = instant turn
+        this.pierceCount = 1;
+        this.hitEnemies = true;
+        this.hitAllies = false;
+        this.destroyOnHit = true;
 
         // Plasma Visuals
         const geometry = new THREE.SphereGeometry(0.3, 16, 16);
@@ -48,110 +55,138 @@ export class Projectile {
             this.game.vfx.createTrail(this.mesh, this.color);
         }
 
-        if (this.target) {
-            // Homing toward target's WORLD position (works for units with groups)
+        // Homing Control
+        if (this.target && this.homingStrength > 0) {
             const targetPos = this.getTargetWorldPosition();
-            const dirToTarget = new THREE.Vector3().subVectors(targetPos, this.position).normalize();
-            this.direction.copy(dirToTarget);
+            const desiredDir = new THREE.Vector3().subVectors(targetPos, this.position).normalize();
+
+            if (this.homingStrength >= 1) {
+                this.direction.copy(desiredDir);
+            } else {
+                // Smooth turn
+                this.direction.lerp(desiredDir, this.homingStrength * delta * 10).normalize();
+            }
         }
 
+        // Movement
         const moveDist = this.speed * delta;
         this.position.addScaledVector(this.direction, moveDist);
-        this.mesh.position.copy(this.position);
 
-        if (this.position.distanceTo(this.startPos) >= this.range) {
-            this.destroy();
+        // Gravity / Arc
+        if (this.gravity !== 0) {
+            this.velocityY -= this.gravity * delta;
+            this.position.y += this.velocityY * delta;
         }
 
-        // Collision check with target using world coords + adaptive radius
-        if (this.target) {
-            const targetPos = this.getTargetWorldPosition();
-            const dist = this.position.distanceTo(targetPos);
-            const hitRadius = this.getHitRadius(this.target);
-            if (dist <= hitRadius) {
-                this.destroy();
+        this.mesh.position.copy(this.position);
 
-                // Apply Damage via target API if available, else direct
-                let dealt = 0;
-                if (this.target.takeDamage) {
-                    dealt = this.target.takeDamage(this.damage, this.damageType);
-                } else if (this.target.stats) {
-                    dealt = applyDamage(this.target.stats, this.damage, this.damageType);
-                }
-                if (this.game && dealt > 0) {
-                    this.game.vfx.createDamageNumber(targetPos, dealt, { color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b' });
-                }
+        // Range Check
+        if (this.position.distanceTo(this.startPos) >= this.range) {
+            this.destroy();
+            return;
+        }
 
-                // Minion aggro: if a champion damages an enemy champion,
-                // nearby enemy minions aggro onto the attacker briefly.
-                if (this.game && dealt > 0) {
-                    const isTargetChamp = this.target.constructor?.name === 'Champion';
-                    const isSourceChamp = this.source && this.source.constructor?.name === 'Champion';
-                    if (isTargetChamp && isSourceChamp) {
-                        const aggroRadius = 20;
-                        for (const m of this.game.minions) {
-                            if (!m.active || m.stats.dead) continue;
-                            if (m.team !== this.target.team) continue; // only minions allied to the damaged champion
-                            const d2 = m.group.position.distanceTo(this.source.mesh.position);
-                            if (d2 <= aggroRadius && m.setAggro) {
-                                m.setAggro(this.source, 2.5);
-                            }
-                        }
-                    }
-                }
+        // Collision Check
+        this.checkCollisions();
+    }
 
-                // Visual feedback: Flash target red
-                const flashObj = (this.target.mesh || this.target);
-                if (flashObj && flashObj.material && flashObj.material.emissive) {
-                    const oldEmissive = flashObj.material.emissive.getHex();
-                    flashObj.material.emissive.setHex(0xff0000);
-                    setTimeout(() => {
-                        if (flashObj && flashObj.material) {
-                            flashObj.material.emissive.setHex(oldEmissive);
-                        }
-                    }, 100);
-                }
+    checkCollisions() {
+        if (!this.game) return;
 
-                // Explosion VFX only; camera shake handled in Champion.takeDamage
-                if (this.game) {
-                    this.game.vfx.createExplosion(this.position, this.color);
-                }
+        const candidates = [];
+        if (this.hitEnemies) {
+            const enemyTeam = this.source?.team === 'blue' ? 'red' : 'blue';
+            // Add enemy minions
+            candidates.push(...this.game.minions.filter(m => m.team === enemyTeam && m.active && !m.stats.dead));
+            // Add enemy towers
+            candidates.push(...this.game.map.towers.filter(t => t.team === enemyTeam && !t.stats.dead));
+            // Add enemy nexus
+            candidates.push(...this.game.map.nexuses.filter(n => n.team === enemyTeam && !n.stats.dead));
+            // Add enemy champion
+            if (this.game.champion && this.game.champion.team === enemyTeam && !this.game.champion.stats.dead) {
+                candidates.push(this.game.champion);
+            }
+        }
+        if (this.hitAllies) {
+            const allyTeam = this.source?.team;
+            // Add ally minions, etc. if needed (e.g. heals)
+        }
 
-                // Rewards on kill if source is champion
-                if (this.target.stats && this.target.stats.dead && this.source && this.source === this.game?.champion) {
-                    const xp = this.target.xpValue || 0;
-                    if (xp > 0 && this.game?.champion?.gainXp) {
-                        this.game.champion.gainXp(xp);
-                    }
-                    const gold = this.target.goldValue || 0;
-                    if (gold > 0 && this.game?.economy) {
-                        this.game.economy.addCoins(gold);
-                    }
-                }
+        for (const unit of candidates) {
+            const unitPos = this.getUnitPosition(unit);
+            const dist = this.position.distanceTo(unitPos);
+            const hitRadius = this.getHitRadius(unit);
+
+            if (dist < this.radius + hitRadius) {
+                this.onHit(unit);
+                if (!this.active) break; // Destroyed
             }
         }
     }
 
-    // Resolve the target's WORLD position robustly
-    getTargetWorldPosition() {
-        const temp = new THREE.Vector3();
-        if (!this.target) return this.position.clone();
-        if (this.target.group && this.target.group.isObject3D) {
-            return this.target.group.getWorldPosition(temp);
+    onHit(unit) {
+        this.pierceCount--;
+
+        // Apply Damage
+        let dealt = 0;
+        if (unit.takeDamage) {
+            dealt = unit.takeDamage(this.damage, this.damageType, this.source);
+        } else if (unit.stats) {
+            dealt = applyDamage(unit.stats, this.damage, this.damageType);
         }
-        if (this.target.mesh && this.target.mesh.isObject3D) {
-            return this.target.mesh.getWorldPosition(temp);
+
+        // VFX & Feedback
+        if (this.game) {
+            // Damage Number
+            if (dealt > 0) {
+                this.game.vfx.createDamageNumber(this.getUnitPosition(unit), dealt, {
+                    color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b'
+                });
+            }
+
+            // Hit Flash
+            this.game.vfx.createHitFlash(unit.mesh || unit, 0xff0000, 0.1);
+
+            // Explosion
+            this.game.vfx.createExplosion(this.position, this.color);
+
+            // Camera Shake (small for normal hits)
+            this.game.camera.shake(0.2, 0.15);
         }
-        if (this.target.position && this.target.position.isVector3) {
-            return this.target.position.clone();
+
+        // Minion Aggro Logic (if champion hit champion)
+        if (this.game && dealt > 0) {
+            const isTargetChamp = unit.constructor?.name === 'Champion';
+            const isSourceChamp = this.source && this.source.constructor?.name === 'Champion';
+            if (isTargetChamp && isSourceChamp) {
+                this.game.drawMinionAggroOnChampion(this.source, unit.team);
+            }
         }
-        if (this.target.isObject3D) {
-            return this.target.getWorldPosition(temp);
+
+        // Rewards
+        if (unit.stats && unit.stats.dead && this.source === this.game?.champion) {
+            const xp = unit.xpValue || 0;
+            if (xp > 0 && this.game.champion.gainXp) this.game.champion.gainXp(xp);
+            const gold = unit.goldValue || 0;
+            if (gold > 0 && this.game.economy) this.game.economy.addCoins(gold);
         }
-        return this.position.clone();
+
+        if (this.pierceCount <= 0 && this.destroyOnHit) {
+            this.destroy();
+        }
     }
 
-    // Approximate hit radius per target type for contact checks
+    getUnitPosition(unit) {
+        if (unit.group) return unit.group.position;
+        if (unit.mesh) return unit.mesh.position;
+        return unit.position;
+    }
+
+    getTargetWorldPosition() {
+        // ... existing implementation or simplified ...
+        return this.getUnitPosition(this.target);
+    }
+
     getHitRadius(target) {
         const name = target?.constructor?.name || '';
         if (name === 'Minion') return 1.1;
@@ -166,6 +201,5 @@ export class Projectile {
         this.scene.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.mesh.material.dispose();
-        // Light is child, auto removed
     }
 }

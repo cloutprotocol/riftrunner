@@ -89,9 +89,8 @@ export class VFXManager {
 
             if (p.life <= 0) {
                 this.scene.remove(p.mesh);
-                p.mesh.geometry.dispose(); // Shared geo, don't dispose? Actually I used shared geo but new mesh.
-                // Wait, I used shared geometry but cloned material.
-                p.mesh.material.dispose();
+                if (p.mesh.geometry) p.mesh.geometry.dispose();
+                if (p.mesh.material) p.mesh.material.dispose();
                 this.particles.splice(i, 1);
                 continue;
             }
@@ -104,8 +103,12 @@ export class VFXManager {
             p.mesh.material.opacity = progress;
             p.mesh.scale.setScalar(progress);
 
-            // Billboard
-            p.mesh.lookAt(this.scene.position); // simple billboard
+            // Billboard toward camera
+            if (this.camera) {
+                p.mesh.lookAt(this.camera.position);
+            } else {
+                p.mesh.lookAt(this.scene.position);
+            }
         }
 
         // Floating damage/heal numbers (DOM)
@@ -135,6 +138,68 @@ export class VFXManager {
             f.el.style.opacity = String(Math.max(0, Math.min(1, progress)));
             f.el.style.transform = `translate(-50%, -50%) translate(${Math.round(f.screenX)}px, ${Math.round(f.screenY + f.offsetY)}px) scale(${1 + (1 - progress) * 0.1})`;
         }
+    }
+
+    createHitFlash(targetMesh, color = 0xff0000, duration = 0.1) {
+        if (!targetMesh || !targetMesh.material) return;
+        // Handle array of materials?
+        const mat = targetMesh.material;
+        if (!mat.emissive) return;
+
+        const oldColor = mat.emissive.getHex();
+        const oldIntensity = mat.emissiveIntensity;
+
+        mat.emissive.setHex(color);
+        mat.emissiveIntensity = 2.0;
+
+        setTimeout(() => {
+            if (targetMesh && targetMesh.material) {
+                mat.emissive.setHex(oldColor);
+                mat.emissiveIntensity = oldIntensity;
+            }
+        }, duration * 1000);
+    }
+
+    createCastRing(center, radius, color, duration) {
+        const geometry = new THREE.RingGeometry(radius - 0.2, radius, 32);
+        const material = new THREE.MeshBasicMaterial({
+            color: color,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.8
+        });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.copy(center);
+        mesh.position.y = 0.1;
+        mesh.rotation.x = -Math.PI / 2;
+        this.scene.add(mesh);
+
+        this.particles.push({
+            mesh: mesh,
+            life: duration,
+            maxLife: duration,
+            velocity: new THREE.Vector3(0, 0, 0)
+        });
+    }
+
+    // Instant beam between two points (e.g., hitscan). Very short-lived.
+    createBeam(start, end, color = 0xff3333, duration = 0.06, thickness = 0.06) {
+        const dir = new THREE.Vector3().subVectors(end, start);
+        const len = Math.max(0.001, dir.length());
+        const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+        const geo = new THREE.CylinderGeometry(thickness, thickness, len, 8, 1, true);
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+        const beam = new THREE.Mesh(geo, mat);
+        beam.position.copy(mid);
+        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        this.scene.add(beam);
+
+        this.particles.push({
+            mesh: beam,
+            life: duration,
+            maxLife: duration,
+            velocity: new THREE.Vector3(0, 0, 0)
+        });
     }
 
     // Damage/heal number at a world position (+y offset applied inside)

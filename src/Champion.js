@@ -20,14 +20,29 @@ export class Champion {
 
         // Stats already initialized above via Balance
 
-        // Mesh (Cube)
-        const geometry = new THREE.BoxGeometry(2, 4, 2);
-        const material = new THREE.MeshStandardMaterial({ color: 0xffff00 });
+        // Visuals
+        const geometry = new THREE.CapsuleGeometry(0.8, 2, 4, 8);
+        // Toon material for champion
+        const material = new THREE.MeshToonMaterial({
+            color: 0xffd700, // Gold
+            emissive: 0xaa6600,
+            emissiveIntensity: 0.2
+        });
         this.mesh = new THREE.Mesh(geometry, material);
-        this.mesh.position.set(-180, 2, 180); // Start at Blue Base
+        this.mesh.position.y = 2;
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
         this.scene.add(this.mesh);
+
+        // Atmospheric Light (Player Volume)
+        const playerLight = new THREE.PointLight(0xffaa00, 2, 15);
+        playerLight.position.set(0, 2, 0);
+        this.mesh.add(playerLight);
+
+        // Outline
+        const edges = new THREE.EdgesGeometry(geometry);
+        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff }));
+        this.mesh.add(line);
 
         // Health Bar (always visible for player champion)
         this.healthBar = new HealthBar(this.mesh, {
@@ -70,6 +85,48 @@ export class Champion {
         // Temporary slow (from enemy effects)
         this.slowMult = 1.0;
         this.slowTimer = 0.0;
+
+        // Visuals: attack range ring (child of champion) and target reticles
+        const rangeRingGeo = new THREE.RingGeometry(0.98, 1.0, 64);
+        const rangeRingMat = new THREE.MeshBasicMaterial({ color: 0xff5555, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+        this.attackRangeRing = new THREE.Mesh(rangeRingGeo, rangeRingMat);
+        this.attackRangeRing.rotation.x = -Math.PI / 2;
+        this.attackRangeRing.position.y = 0.06;
+        this.attackRangeRing.visible = false;
+        this.mesh.add(this.attackRangeRing);
+
+        const targetMat = new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+        this.attackTargetMarker = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.7, 32), targetMat);
+        this.attackTargetMarker.rotation.x = -Math.PI / 2;
+        this.attackTargetMarker.position.y = 0.05;
+        this.attackTargetMarker.visible = false;
+        this.scene.add(this.attackTargetMarker);
+
+        const holdMat = new THREE.MeshBasicMaterial({ color: 0xffff66, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+        this.holdPointMarker = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 16), holdMat);
+        this.holdPointMarker.rotation.x = -Math.PI / 2;
+        this.holdPointMarker.position.y = 0.051;
+        this.holdPointMarker.visible = false;
+        this.scene.add(this.holdPointMarker);
+
+        // Vertical pillar/beam at target
+        const pillarGeo = new THREE.CylinderGeometry(0.15, 0.15, 3.0, 12, 1, true);
+        const pillarMat = new THREE.MeshBasicMaterial({ color: 0xff3333, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+        this.attackPillar = new THREE.Mesh(pillarGeo, pillarMat);
+        this.attackPillar.position.y = 1.6;
+        this.attackPillar.visible = false;
+        this.scene.add(this.attackPillar);
+
+        // Track hovered enemy for indicators
+        this._hoverEnemy = null;
+
+        // Attack cursor sprite above targets
+        const cursorMat = new THREE.SpriteMaterial({ color: 0xff3333, transparent: true, opacity: 0.95 });
+        this.attackCursor = new THREE.Sprite(cursorMat);
+        this.attackCursor.scale.set(0.9, 0.9, 0.9);
+        this.attackCursor.position.y = 2.2;
+        this.attackCursor.visible = false;
+        this.scene.add(this.attackCursor);
     }
 
     setTarget(point) {
@@ -112,6 +169,8 @@ export class Champion {
             if (this.slowTimer <= 0) this.slowMult = 1.0;
         }
 
+        // (attack-move removed per request)
+
         // Handle auto-attack target
         if (this.attackTarget && (!this.attackTarget.stats || this.attackTarget.stats.dead)) {
             this.attackTarget = null;
@@ -121,11 +180,36 @@ export class Champion {
         if (this.attackTarget) {
             const targetPos = this.getUnitWorldPosition(this.attackTarget);
             const dist = this.mesh.position.distanceTo(targetPos);
-            const range = this.stats.attackRange || 10;
-            const holdBuffer = 0.6; // stay slightly inside max range
-            const desiredDist = Math.max(0.5, range - holdBuffer);
+            const myRange = this.stats.attackRange || 10;
+            const targetRange = (this.attackTarget.stats && this.attackTarget.stats.attackRange) ? this.attackTarget.stats.attackRange : myRange;
+            const isTurret = this.attackTarget.constructor?.name === 'Tower';
+            // Smaller buffer for turrets => stand farther away (closer to the edge)
+            const buffer = isTurret ? 0.2 : 0.6;
+            // Stand at a radius where BOTH can attack
+            const engageRadius = Math.max(0.6, Math.min(myRange, targetRange) - buffer);
+            const desiredDist = engageRadius;
+            const holdTol = 0.45; // tolerance band to avoid jittering
 
-            if (dist <= range) {
+            // Update visual indicators when attacking
+            this.attackRangeRing.visible = true;
+            this.attackRangeRing.material.color.setHex(0xff5555);
+            this.attackRangeRing.scale.set(myRange, myRange, myRange);
+            this.attackTargetMarker.visible = true;
+            (this.attackTargetMarker.material && this.attackTargetMarker.material.color.setHex(0xff3333));
+            this.attackTargetMarker.position.set(targetPos.x, 0.05, targetPos.z);
+            // Pillar
+            this.attackPillar.visible = true;
+            this.attackPillar.position.set(targetPos.x, 1.6, targetPos.z);
+            const pulse = 0.9 + 0.1 * Math.sin((this.game?.gameTime || 0) * 10.0);
+            this.attackPillar.scale.set(pulse, 1.0, pulse);
+            // Hold point marker on ground where champion wants to stand
+            const awayForHold = this.mesh.position.clone().sub(targetPos);
+            const dirHold = awayForHold.lengthSq() > 0.0001 ? awayForHold.normalize() : new THREE.Vector3(1, 0, 0);
+            const approachPointVis = targetPos.clone().addScaledVector(dirHold, desiredDist);
+            this.holdPointMarker.visible = true;
+            this.holdPointMarker.position.set(approachPointVis.x, 0.051, approachPointVis.z);
+
+            if (dist <= myRange + holdTol) {
                 // In range: attack if ready
                 if (this.attackCooldown <= 0) {
                     this.fireBasicProjectile(this.attackTarget);
@@ -135,20 +219,43 @@ export class Champion {
                 const look = targetPos.clone(); look.y = this.mesh.position.y;
                 this.mesh.lookAt(look);
 
-                // If we are much closer than desired, step back slightly
-                if (dist < desiredDist - 0.3) {
+                // If too close inside the hold band, step back toward ring
+                if (dist < desiredDist - holdTol) {
                     const away = this.mesh.position.clone().sub(targetPos).normalize();
                     const backPoint = targetPos.clone().addScaledVector(away, desiredDist);
                     this.moveTowards(backPoint, delta);
                 }
             } else {
-                // Out of range: move to the closest point on the desired ring around the target
+                // Out of range by more than band: move to nearest point on desired ring
                 const away = this.mesh.position.clone().sub(targetPos);
-                const dir = away.lengthSq() > 0.0001 ? away.normalize() : new THREE.Vector3(1,0,0);
+                const dir = away.lengthSq() > 0.0001 ? away.normalize() : new THREE.Vector3(1, 0, 0);
                 const approachPoint = targetPos.clone().addScaledVector(dir, desiredDist);
                 this.moveTowards(approachPoint, delta);
             }
         } else if (this.target) {
+            // Hover indicator: show range ring if hovering an enemy (not attacking)
+            if (this._hoverEnemy && this._hoverEnemy.team !== this.team && !this._hoverEnemy.stats?.dead) {
+                const range = this.stats.attackRange || 10;
+                this.attackRangeRing.visible = true;
+                this.attackRangeRing.material.color.setHex(0xffff77);
+                this.attackRangeRing.scale.set(range, range, range);
+                // Target ring on hovered unit (orange)
+                const pos = this.getUnitWorldPosition(this._hoverEnemy);
+                this.attackTargetMarker.visible = true;
+                (this.attackTargetMarker.material && this.attackTargetMarker.material.color.setHex(0xffaa33));
+                this.attackTargetMarker.position.set(pos.x, 0.05, pos.z);
+                this.attackCursor.visible = true;
+                this.attackCursor.material.color.setHex(0xffaa33);
+                this.attackCursor.position.set(pos.x, 2.2, pos.z);
+                this.holdPointMarker.visible = false;
+                this.attackPillar.visible = false;
+            } else {
+                this.attackRangeRing.visible = false;
+                this.attackTargetMarker.visible = false;
+                this.holdPointMarker.visible = false;
+                this.attackPillar.visible = false;
+                this.attackCursor.visible = false;
+            }
             const currentPos = this.mesh.position.clone();
             const direction = new THREE.Vector3().subVectors(this.target, currentPos);
             const distance = direction.length();
@@ -202,6 +309,13 @@ export class Champion {
             this.selectionRing.position.x = this.mesh.position.x;
             this.selectionRing.position.z = this.mesh.position.z;
         }
+        if (!this.attackTarget && !this.target && !this._hoverEnemy) {
+            this.attackRangeRing.visible = false;
+            this.attackTargetMarker.visible = false;
+            this.holdPointMarker.visible = false;
+            this.attackPillar.visible = false;
+            this.attackCursor.visible = false;
+        }
     }
 
     moveTowards(targetPos, delta) {
@@ -237,11 +351,20 @@ export class Champion {
         this.attackTarget = unit;
         this.target = null; // cancel move
         this.marker.visible = false;
+        // Cursor feedback
+        try { document.body.style.cursor = 'crosshair'; } catch { }
     }
 
     clearAttackTarget() {
         this.attackTarget = null;
+        try { document.body.style.cursor = 'default'; } catch { }
     }
+
+    onHoverChange(unit) {
+        this._hoverEnemy = (unit && unit.team && unit.team !== this.team && !unit.stats?.dead) ? unit : null;
+    }
+
+    // (attack-move methods removed per request)
 
     fireBasicProjectile(target) {
         const startPos = this.mesh.position.clone();

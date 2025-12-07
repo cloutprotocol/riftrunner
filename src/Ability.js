@@ -100,6 +100,66 @@ class Ability {
 
     onActivate(mousePos) { }
     onUpdate(delta) { }
+
+    // Hitscan: cast a line from origin along direction up to range, apply damage to first enemy hit
+    performHitscan(origin, direction, range, damage, damageType = 'magic', color = 0xff3333, radius = 1.0) {
+        const game = this.champion?.game;
+        if (!game) return;
+
+        // Build candidate list (enemies only)
+        const enemies = [];
+        const myTeam = this.champion.team;
+        enemies.push(...game.minions.filter(m => m.team !== myTeam && m.active && !m.stats.dead));
+        if (game.map?.towers) enemies.push(...game.map.towers.filter(t => t.team !== myTeam && !t.stats.dead));
+        if (game.map?.nexuses) enemies.push(...game.map.nexuses.filter(n => n.team !== myTeam && !n.stats.dead));
+        if (game.champion && game.champion.team !== myTeam && !game.champion.stats.dead) enemies.push(game.champion);
+
+        const getPos = (u) => (u.group?.position) || (u.mesh?.position) || u.position;
+        const getR = (u) => {
+            const name = u?.constructor?.name || '';
+            if (name === 'Minion') return 1.1;
+            if (name === 'Champion') return 1.4;
+            if (name === 'Tower') return 2.6;
+            if (name === 'Nexus') return 3.0;
+            return 1.2;
+        };
+
+        let best = null;
+        let bestT = Infinity;
+        const dir = direction.clone().normalize();
+        const upY = 1.8;
+        const o3 = origin.clone(); o3.y = upY;
+
+        for (const e of enemies) {
+            const p = getPos(e);
+            if (!p) continue;
+            const p2 = p.clone(); p2.y = upY; // evaluate on a flat plane for consistency
+            const op = new THREE.Vector3().subVectors(p2, o3);
+            let t = op.dot(dir); // projection length
+            if (t < 0 || t > range) continue;
+            const closest = o3.clone().addScaledVector(dir, t);
+            const d = p2.distanceTo(closest);
+            const rr = radius + getR(e);
+            if (d <= rr && t < bestT) { bestT = t; best = { unit: e, point: closest }; }
+        }
+
+        const endPoint = o3.clone().addScaledVector(dir, range);
+        if (best) {
+            // Damage and VFX
+            const u = best.unit;
+            const hitPoint = best.point;
+            if (u.takeDamage) u.takeDamage(damage, damageType, this.champion);
+            else if (u.stats) applyDamage(u.stats, damage, damageType);
+            game.vfx?.createBeam(o3, hitPoint, color, 0.06, 0.06);
+            game.vfx?.createDamageNumber(hitPoint, damage, { color: damageType === 'magic' ? '#ff3bff' : '#ff3b3b' });
+            const obj = u.mesh || u.group;
+            if (obj) game.vfx?.createHitFlash(obj);
+            game.camera?.shake(0.15, 0.12);
+        } else {
+            // Miss beam (to max range) for feedback
+            game.vfx?.createBeam(o3, endPoint, 0x88aaff, 0.04, 0.04);
+        }
+    }
 }
 
 // Q: Projectile
@@ -117,56 +177,27 @@ class QAbility extends Ability {
     }
 
     onActivate(mousePos) {
-        // Calculate direction from player to mouse
+        const origin = this.champion.mesh.position.clone();
         let direction;
         if (mousePos) {
-            direction = new THREE.Vector3().subVectors(mousePos, this.champion.mesh.position);
+            direction = new THREE.Vector3().subVectors(mousePos, origin);
             direction.y = 0;
         } else {
             direction = new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion);
         }
+        direction.normalize();
 
-        const projectile = new Projectile(
-            this.scene,
-            this.champion.mesh.position,
-            direction,
-            this.range,
-            this.projectileSpeed,
-            this.color
-        );
-        projectile.damage = this.computeDamage();
-        projectile.damageType = this.damageType;
-        projectile.source = this.champion;
-        // Acquire a target in front within a small cone (minified turret behavior)
-        const game = this.champion.game;
-        if (game) {
-            const candidates = [
-                ...game.minions.filter(m => m.team !== this.champion.team && !m.stats.dead),
-                ...game.map.towers.filter(t => t.team !== this.champion.team && !t.stats.dead),
-                ...game.map.nexuses.filter(n => n.team !== this.champion.team && !n.stats.dead)
-            ];
-            const origin = this.champion.mesh.position.clone();
-            const fwd = direction.clone().normalize();
-            let best = null;
-            let bestDist = Infinity;
-            for (const e of candidates) {
-                const pos = (e.group?.position) || (e.mesh?.position) || e.position;
-                if (!pos) continue;
-                const to = new THREE.Vector3().subVectors(pos, origin);
-                const dist = to.length();
-                if (dist > this.range) continue;
-                to.normalize();
-                const dot = to.dot(fwd);
-                if (dot >= 0.6 && dist < bestDist) { // ~53° cone
-                    best = e; bestDist = dist;
-                }
-            }
-            if (best) projectile.target = best;
-        }
-        this.champion.game.addProjectile(projectile);
+        // Hitscan Q
+        const dmg = this.computeDamage();
+        this.performHitscan(origin, direction, this.range, dmg, this.damageType, this.color, 1.0);
 
         // Trigger Recoil Animation
         this.recoilTime = 0.2; // 200ms recoil
+
+        // Camera Kick
+        if (this.champion.game.camera) {
+            this.champion.game.camera.shake(0.1, 0.1);
+        }
     }
 
     onUpdate(delta) {
@@ -223,6 +254,11 @@ class WAbility extends Ability {
         this.ringMesh.material.opacity = 0.85;
         this.ringMesh.position.copy(this.center);
         this.ringMesh.scale.set(1.0, 1.0, 1.0);
+
+        // Initial shake
+        if (this.champion.game.camera) {
+            this.champion.game.camera.shake(0.2, 0.2);
+        }
     }
 
     onUpdate(delta) {
@@ -266,6 +302,10 @@ class WAbility extends Ability {
 
         if (this.activeTime <= 0) {
             this.ringMesh.visible = false;
+            // End explosion VFX
+            if (game.vfx) {
+                game.vfx.createExplosion(this.center, this.color);
+            }
         }
     }
 }
@@ -361,6 +401,14 @@ class RAbility extends Ability {
         projectile.damage = this.computeDamage();
         projectile.damageType = this.damageType;
         projectile.source = this.champion;
+
+        // R: Semi-Homing Nuke
+        projectile.radius = 1.5;
+        projectile.homingStrength = 0.3; // Semi-homing
+        projectile.pierceCount = 1;
+        projectile.hitEnemies = true;
+        projectile.destroyOnHit = true;
+
         // Acquire best target in a narrow cone for R as well
         const game = this.champion.game;
         if (game) {
@@ -388,5 +436,11 @@ class RAbility extends Ability {
             if (best) projectile.target = best;
         }
         this.champion.game.addProjectile(projectile);
+
+        // Heavy Camera Effect
+        if (this.champion.game.camera) {
+            this.champion.game.camera.shake(0.4, 0.3);
+            this.champion.game.camera.pulseZoom(0.15, 0.3);
+        }
     }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Tower } from './Tower.js';
 import { Nexus } from './Nexus.js';
+import { MapTheme } from './MapTheme.js';
 
 export class GameMap {
     constructor(scene, game) {
@@ -15,15 +16,14 @@ export class GameMap {
     createMap() {
         // Ground Plane (375x375) - Floating Board Look
         const groundGeo = new THREE.BoxGeometry(375, 375, 5); // Add thickness
-        const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }); // Deep black/grey
-        this.ground = new THREE.Mesh(groundGeo, groundMat);
+        this.ground = new THREE.Mesh(groundGeo, MapTheme.materials.ground);
         this.ground.rotation.x = -Math.PI / 2;
         this.ground.position.y = -2.5; // Top surface at 0
         this.ground.receiveShadow = true;
         this.scene.add(this.ground);
 
         // Lane Material - High Contrast
-        const laneMat = new THREE.MeshStandardMaterial({ color: 0x445566, roughness: 0.5 }); // Slate blue-grey
+        const laneMat = MapTheme.materials.lane;
 
         // Mid Lane (Diagonal)
         const midGeo = new THREE.PlaneGeometry(525, 14);
@@ -70,32 +70,14 @@ export class GameMap {
 
         // River (Diagonal crossing Mid)
         const riverGeo = new THREE.PlaneGeometry(600, 24); // Slightly narrower river too
-        const riverMat = new THREE.MeshStandardMaterial({ color: 0x113355, roughness: 0.2 }); // Deep water blue
-        const river = new THREE.Mesh(riverGeo, riverMat);
+        const river = new THREE.Mesh(riverGeo, MapTheme.materials.river);
         river.rotation.x = -Math.PI / 2;
         river.rotation.z = Math.PI / 4;
         river.position.y = 0.02;
         river.receiveShadow = true;
         this.scene.add(river);
 
-        // Jungle Walls (Obstacles)
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0x151515 }); // Dark walls
-
-        // Helper to create jungle quadrants (hollow center)
-        const createJungleQuadrant = (cx, cz) => {
-            // 4 blocks at corners of the 90x90 area
-            // Block size 35x35, offset +/- 27.5
-            const size = 35;
-            const offset = 27.5;
-            const h = 15;
-
-            const geo = new THREE.BoxGeometry(size, h, size);
-
-            this.createObstacle(geo, cx - offset, h / 2, cz - offset, wallMat);
-            this.createObstacle(geo, cx + offset, h / 2, cz - offset, wallMat);
-            this.createObstacle(geo, cx - offset, h / 2, cz + offset, wallMat);
-            this.createObstacle(geo, cx + offset, h / 2, cz + offset, wallMat);
-        };
+        this.createWalls();
 
         // Jungle - Large Diamond Nodes
         // Q1 (Top-Left)
@@ -112,25 +94,17 @@ export class GameMap {
 
         // Removed Q2 and Q3 as they block the diagonal Mid Lane
 
-        // Outer Boundaries - Lowered
-        this.createObstacle(new THREE.BoxGeometry(390, 4, 10), 0, 2, -195, wallMat); // Top
-        this.createObstacle(new THREE.BoxGeometry(390, 4, 10), 0, 2, 195, wallMat); // Bottom
-        this.createObstacle(new THREE.BoxGeometry(10, 4, 390), -195, 2, 0, wallMat); // Left
-        this.createObstacle(new THREE.BoxGeometry(10, 4, 390), 195, 2, 0, wallMat); // Right
-
         // Bases (Platforms)
         const baseGeo = new THREE.BoxGeometry(45, 0.2, 45);
-        const blueBaseMat = new THREE.MeshStandardMaterial({ color: 0x000044 });
-        const redBaseMat = new THREE.MeshStandardMaterial({ color: 0x440000 });
 
         // Blue Base (Bottom Left)
-        const blueBase = new THREE.Mesh(baseGeo, blueBaseMat);
+        const blueBase = new THREE.Mesh(baseGeo, MapTheme.materials.blueBase);
         blueBase.position.set(-165, 0.1, 165);
         blueBase.receiveShadow = true;
         this.scene.add(blueBase);
 
         // Red Base (Top Right)
-        const redBase = new THREE.Mesh(baseGeo, redBaseMat);
+        const redBase = new THREE.Mesh(baseGeo, MapTheme.materials.redBase);
         redBase.position.set(165, 0.1, -165);
         redBase.receiveShadow = true;
         this.scene.add(redBase);
@@ -207,9 +181,45 @@ export class GameMap {
         this.createTower(150, -130, 'red');
     }
 
+    createWalls() {
+        // Outer boundary walls (375x375 map)
+        const wallHeight = 30;
+        const wallThickness = 10;
+        const mapSize = 375;
+        const wallMat = MapTheme.materials.wall;
+
+        // Top wall
+        this.createObstacle(
+            new THREE.BoxGeometry(mapSize + wallThickness * 2, wallHeight, wallThickness),
+            0, wallHeight / 2, -(mapSize / 2 + wallThickness / 2),
+            wallMat
+        );
+
+        // Bottom wall
+        this.createObstacle(
+            new THREE.BoxGeometry(mapSize + wallThickness * 2, wallHeight, wallThickness),
+            0, wallHeight / 2, (mapSize / 2 + wallThickness / 2),
+            wallMat
+        );
+
+        // Left wall
+        this.createObstacle(
+            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize),
+            -(mapSize / 2 + wallThickness / 2), wallHeight / 2, 0,
+            wallMat
+        );
+
+        // Right wall
+        this.createObstacle(
+            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize),
+            (mapSize / 2 + wallThickness / 2), wallHeight / 2, 0,
+            wallMat
+        );
+    }
+
     createDiamondObstacle(x, z, size) {
         const geo = new THREE.BoxGeometry(size, 15, size);
-        const mat = new THREE.MeshStandardMaterial({ color: 0x151515 });
+        const mat = MapTheme.materials.wall;
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(x, 7.5, z);
         mesh.rotation.y = Math.PI / 4; // Diamond

@@ -8,6 +8,7 @@ import { Camera } from './Camera.js';
 import { Input } from './Input.js';
 import { VFXManager } from './VFXManager.js';
 import { WaveManager } from './WaveManager.js';
+import { MapTheme } from './MapTheme.js';
 import * as THREE from 'three';
 
 export class Game {
@@ -16,42 +17,108 @@ export class Game {
 
         // Scene Setup
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x000000); // Space black
-        // this.scene.fog = new THREE.FogExp2(0x111111, 0.002); // No fog in space
+        this.scene.background = new THREE.Color(MapTheme.colors.sky);
+        this.scene.fog = new THREE.FogExp2(MapTheme.colors.fog, 0.002);
 
         // Renderer Setup
-        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer = new THREE.WebGLRenderer({
+            antialias: true,
+            powerPreference: "high-performance"
+        });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        // Reduced exposure to prevent glare
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.1;
         this.container.appendChild(this.renderer.domElement);
+
+        // Attack cursor overlay (follows mouse on attackable hover)
+        this.attackCursorEl = document.createElement('div');
+        this.attackCursorEl.style.position = 'fixed';
+        this.attackCursorEl.style.left = '0';
+        this.attackCursorEl.style.top = '0';
+        this.attackCursorEl.style.width = '18px';
+        this.attackCursorEl.style.height = '18px';
+        this.attackCursorEl.style.border = '2px solid #ff3333';
+        this.attackCursorEl.style.borderRadius = '50%';
+        this.attackCursorEl.style.transform = 'translate(-50%, -50%)';
+        this.attackCursorEl.style.pointerEvents = 'none';
+        this.attackCursorEl.style.zIndex = '1001';
+        this.attackCursorEl.style.display = 'none';
+        const h = document.createElement('div');
+        h.style.position = 'absolute';
+        h.style.left = '2px';
+        h.style.right = '2px';
+        h.style.top = '50%';
+        h.style.height = '2px';
+        h.style.background = '#ff3333';
+        h.style.transform = 'translateY(-50%)';
+        const v = document.createElement('div');
+        v.style.position = 'absolute';
+        v.style.top = '2px';
+        v.style.bottom = '2px';
+        v.style.left = '50%';
+        v.style.width = '2px';
+        v.style.background = '#ff3333';
+        v.style.transform = 'translateX(-50%)';
+        this.attackCursorEl.appendChild(h);
+        this.attackCursorEl.appendChild(v);
+        document.body.appendChild(this.attackCursorEl);
 
         // Starfield
         this.createStarfield();
 
-        // Lighting
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4); // Lower ambient for contrast
+        // Lighting - Using MapTheme
+
+        // 1. Hemisphere
+        const hemiLight = new THREE.HemisphereLight(
+            MapTheme.lighting.hemiSky,
+            MapTheme.lighting.hemiGround,
+            MapTheme.lighting.hemiIntensity
+        );
         hemiLight.position.set(0, 200, 0);
         this.scene.add(hemiLight);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2); // Brighter sun
-        dirLight.position.set(50, 100, 50);
+        // 2. Main Sun (Directional)
+        const dirLight = new THREE.DirectionalLight(
+            MapTheme.lighting.sunColor,
+            MapTheme.lighting.sunIntensity
+        );
+        dirLight.position.set(60, 120, 40);
         dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 2048;
-        dirLight.shadow.mapSize.height = 2048;
-        dirLight.shadow.camera.near = 0.5;
-        dirLight.shadow.camera.far = 500;
-        dirLight.shadow.camera.left = -150;
-        dirLight.shadow.camera.right = 150;
-        dirLight.shadow.camera.top = 150;
-        dirLight.shadow.camera.bottom = -150;
+
+        // High-res shadows
+        dirLight.shadow.mapSize.width = 4096;
+        dirLight.shadow.mapSize.height = 4096;
+
+        // Tighter shadow frustum for sharpness
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 400;
+        dirLight.shadow.camera.left = -180;
+        dirLight.shadow.camera.right = 180;
+        dirLight.shadow.camera.top = 180;
+        dirLight.shadow.camera.bottom = -180;
+
+        // Bias to fix aliasing artifacts (acne/peter-panning)
+        dirLight.shadow.bias = -0.0005;
+
         this.scene.add(dirLight);
+
+        // 3. Ambient (Fill)
+        const ambientLight = new THREE.AmbientLight(
+            MapTheme.lighting.ambientColor,
+            MapTheme.lighting.ambientIntensity
+        );
+        this.scene.add(ambientLight);
 
         // Hover/select infrastructure (must initialize before Map/Champion)
         this.hoverObjects = [];
         this.hoverUnits = new Map(); // uuid -> unit
         this.hoveredUnit = null;
+        this._hoverHighlightedUnit = null;
 
         // Register hoverable helper
         this.registerHoverable = (unit, mesh) => {
@@ -134,6 +201,24 @@ export class Game {
 
     setHoveredUnit(unit) {
         this.hoveredUnit = unit || null;
+        // Notify champion for hover indicators (range ring, markers)
+        if (this.champion && typeof this.champion.onHoverChange === 'function') {
+            this.champion.onHoverChange(this.hoveredUnit);
+        }
+        // Highlight attackable enemies and change cursor
+        const canAttack = unit && unit.team && unit.team !== this.champion.team && !unit.stats?.dead;
+        // Remove previous highlight
+        if (this._hoverHighlightedUnit && this._hoverHighlightedUnit !== unit) {
+            this.applyHighlight(this._hoverHighlightedUnit, false);
+            this._hoverHighlightedUnit = null;
+        }
+        if (canAttack) {
+            this.applyHighlight(unit, true);
+            this._hoverHighlightedUnit = unit;
+            try { if (!this.champion.attackTarget) document.body.style.cursor = 'crosshair'; } catch { }
+        } else {
+            if (!this.champion.attackTarget) { try { document.body.style.cursor = 'default'; } catch { } }
+        }
         // Champion health bar always on
         if (this.champion && this.champion.healthBar) {
             this.champion.healthBar.setVisible(true);
@@ -156,6 +241,48 @@ export class Game {
         }
     }
 
+    showAttackCursor(screenX, screenY, active = false) {
+        if (!this.attackCursorEl) return;
+        this.attackCursorEl.style.display = 'block';
+        this.attackCursorEl.style.left = `${screenX}px`;
+        this.attackCursorEl.style.top = `${screenY}px`;
+        const color = active ? '#ff3333' : '#ffaa33';
+        this.attackCursorEl.style.borderColor = color;
+        const children = this.attackCursorEl.children;
+        for (let i = 0; i < children.length; i++) children[i].style.background = color;
+    }
+
+    hideAttackCursor() {
+        if (this.attackCursorEl) this.attackCursorEl.style.display = 'none';
+    }
+
+    applyHighlight(unit, on) {
+        const root = unit.group || unit.mesh;
+        if (!root) return;
+        root.traverse((obj) => {
+            if (!obj.isMesh || !obj.material) return;
+            const mat = obj.material;
+            if (!mat.emissive) return;
+            if (on) {
+                if (!obj.userData.__prevEmissive) {
+                    obj.userData.__prevEmissive = mat.emissive.clone();
+                    obj.userData.__prevEmissiveIntensity = mat.emissiveIntensity ?? 0;
+                }
+                mat.emissive.setHex(0xffff66);
+                if (typeof mat.emissiveIntensity === 'number') mat.emissiveIntensity = Math.max(0.6, mat.emissiveIntensity);
+                mat.needsUpdate = true;
+            } else if (obj.userData.__prevEmissive) {
+                mat.emissive.copy(obj.userData.__prevEmissive);
+                if (typeof mat.emissiveIntensity === 'number' && obj.userData.__prevEmissiveIntensity !== undefined) {
+                    mat.emissiveIntensity = obj.userData.__prevEmissiveIntensity;
+                }
+                delete obj.userData.__prevEmissive;
+                delete obj.userData.__prevEmissiveIntensity;
+                mat.needsUpdate = true;
+            }
+        });
+    }
+
     start() {
         this.renderer.setAnimationLoop(() => this.update());
     }
@@ -175,7 +302,7 @@ export class Game {
 
         // Update logic
         this.champion.update(delta, this.map.getWalls()); // Fixed: getObstacles -> getWalls
-        this.camera.update();
+        this.camera.update(delta);
         this.gui.update();
         this.vfx.update(delta);
         this.waveManager.update(delta, this.gameTime);

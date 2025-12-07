@@ -25,6 +25,7 @@ export class Input {
             this.game.waveManager.spawnWave(this.game.gameTime);
             return;
         }
+        // (attack-move removed per request)
         if (key === 'p' && this.game && this.game.camera) {
             this.game.camera.toggleFPS();
             return;
@@ -105,7 +106,7 @@ export class Input {
         if (!this.game) return;
         // Skip if over GUI overlay to avoid flicker
         const gui = document.getElementById('gui-layer');
-        if (gui && gui.contains(event.target)) return;
+        if (gui && gui.contains(event.target)) { if (this.game?.hideAttackCursor) this.game.hideAttackCursor(); return; }
 
         // Update mouse for potential ability casts
         this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
@@ -124,5 +125,11 @@ export class Input {
             }
         }
         this.game.setHoveredUnit(hoveredUnit);
+        const canAttack = hoveredUnit && hoveredUnit.team && hoveredUnit.team !== this.champion.team && !hoveredUnit.stats?.dead;
+        if (canAttack && this.game?.showAttackCursor) {
+            this.game.showAttackCursor(event.clientX, event.clientY, !!this.champion.attackTarget);
+        } else if (this.game?.hideAttackCursor) {
+            this.game.hideAttackCursor();
+        }
     }
 }
