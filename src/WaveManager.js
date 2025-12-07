@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { Minion } from './Minion.js';
+import { Balance, computeMinionStats } from './Balance.js';
 
 export class WaveManager {
     constructor(game) {
         this.game = game;
         this.spawnTimer = 0;
-        this.waveInterval = 5; // 5 seconds for testing
-        this.minionsPerWave = 3; // Per lane
+        this.waveIndex = 0;
+        this.nextWaveTime = Balance.minions.firstWaveTime;
 
         // Define Paths
         // Blue Base: (-90, 0, 90)
@@ -70,34 +71,73 @@ export class WaveManager {
         drawPath(this.bluePaths.bot);
     }
 
-    update(delta) {
-        this.spawnTimer -= delta;
-        if (this.spawnTimer <= 0) {
-            this.spawnWave();
-            this.spawnTimer = this.waveInterval;
+    update(delta, gameTimeSeconds) {
+        // Wave timing based on global game time
+        if (gameTimeSeconds >= this.nextWaveTime) {
+            this.spawnWave(gameTimeSeconds);
+            this.waveIndex++;
+            this.nextWaveTime += Balance.minions.waveInterval;
         }
     }
 
-    spawnWave() {
-        console.log("Spawning Wave!");
+    spawnWave(gameTimeSeconds) {
+        console.log("Spawning Wave!", this.waveIndex);
 
         const lanes = ['top', 'mid', 'bot'];
 
+        const isSiegeWave = (this.waveIndex % 3 === 0);
+
         lanes.forEach(lane => {
-            // Spawn Blue Minions
-            for (let i = 0; i < this.minionsPerWave; i++) {
+            // Spawn Blue Minions: 3 melee, 3 caster
+            for (let i = 0; i < 3; i++) {
                 setTimeout(() => {
-                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane]);
+                    const stats = computeMinionStats('melee', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
                     this.game.minions.push(minion);
-                }, i * 800); // Stagger spawn
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, i * 500);
+            }
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => {
+                    const stats = computeMinionStats('caster', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
+                    this.game.minions.push(minion);
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, 1500 + i * 500);
+            }
+            if (isSiegeWave) {
+                setTimeout(() => {
+                    const stats = computeMinionStats('siege', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
+                    this.game.minions.push(minion);
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, 3200);
             }
 
-            // Spawn Red Minions
-            for (let i = 0; i < this.minionsPerWave; i++) {
+            // Spawn Red Minions: mirrored
+            for (let i = 0; i < 3; i++) {
                 setTimeout(() => {
-                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane]);
+                    const stats = computeMinionStats('melee', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
                     this.game.minions.push(minion);
-                }, i * 800);
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, i * 500);
+            }
+            for (let i = 0; i < 3; i++) {
+                setTimeout(() => {
+                    const stats = computeMinionStats('caster', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
+                    this.game.minions.push(minion);
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, 1500 + i * 500);
+            }
+            if (isSiegeWave) {
+                setTimeout(() => {
+                    const stats = computeMinionStats('siege', gameTimeSeconds);
+                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
+                    this.game.minions.push(minion);
+                    this.game.registerHoverable(minion, minion.mesh);
+                }, 3200);
             }
         });
     }

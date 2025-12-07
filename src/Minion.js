@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { createStats, applyDamage } from './Unit.js';
+import { HealthBar } from './HealthBar.js';
 
 export class Minion {
-    constructor(scene, team, path) {
+    constructor(scene, team, path, stats = null) {
+        console.log(`Minion spawned: ${team} at`, path[0]);
         this.scene = scene;
         this.team = team; // 'blue' or 'red'
         this.path = path; // Array of Vector3 waypoints
         this.currentPathIndex = 0;
 
         // Stats: HP, AD, Range, AS, Armor, Speed
-        this.stats = createStats(300, 10, 5, 1.0, 0, 8); // 8 units/sec speed
+        this.stats = stats || createStats(300, 10, 5, 1.0, 0, 8); // 8 units/sec speed
 
         // Visuals
         const geometry = new THREE.SphereGeometry(1, 8, 8);
@@ -22,13 +24,18 @@ export class Minion {
         this.mesh.receiveShadow = true;
 
         this.scene.add(this.mesh);
-
-        // Health Bar (Simple Plane)
-        const hpGeo = new THREE.PlaneGeometry(2, 0.3);
-        const hpMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, side: THREE.DoubleSide });
-        this.hpBar = new THREE.Mesh(hpGeo, hpMat);
-        this.hpBar.position.y = 2;
-        this.mesh.add(this.hpBar);
+        this.healthBar = new HealthBar(this.mesh, {
+            width: 2.2,
+            height: 0.2,
+            yOffset: 2.0,
+            show: false,
+            team: this.team,
+            maxHp: this.stats.maxHp
+        });
+        // Register for hover selection
+        if (typeof window !== 'undefined' && this.scene) {
+            // game reference is not available here; registered from WaveManager after creation if needed
+        }
 
         this.target = null;
         this.attackCooldown = 0;
@@ -76,10 +83,8 @@ export class Minion {
         }
 
         // Update HP Bar
-        const hpPercent = this.stats.hp / this.stats.maxHp;
-        this.hpBar.scale.x = hpPercent;
-        this.hpBar.material.color.setHex(hpPercent > 0.5 ? 0x00ff00 : 0xff0000);
-        this.hpBar.lookAt(game.camera.instance.position); // Billboard
+        this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
+        this.healthBar.update(game.camera.instance);
     }
 
     moveTowards(targetPos, delta) {

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Projectile } from './Projectile.js';
 import { createStats, applyDamage } from './Unit.js';
+import { computeTowerStats } from './Balance.js';
+import { HealthBar } from './HealthBar.js';
 
 export class Tower {
     constructor(scene, position, team) {
@@ -9,8 +11,8 @@ export class Tower {
         this.team = team; // 'blue' or 'red'
         this.color = team === 'blue' ? 0x0000ff : 0xff0000;
 
-        // Stats
-        this.stats = createStats(2000, 50, 30, 0.8, 40, 0); // High HP, High Dmg, Immobile
+        // Stats (scaled by game time later in update; initialize at t=0)
+        this.stats = computeTowerStats('outer', 0);
         this.range = this.stats.attackRange;
         this.fireRate = 1.0 / this.stats.attackSpeed;
         this.cooldown = 0;
@@ -20,6 +22,16 @@ export class Tower {
         this.scene.add(this.group);
 
         this.createVisuals();
+
+        // Health Bar (hidden until hover)
+        this.healthBar = new HealthBar(this.group, {
+            width: 4,
+            height: 0.3,
+            yOffset: 16.0,
+            show: false,
+            team: this.team,
+            maxHp: this.stats.maxHp
+        });
 
         // Aggro Laser
         const laserGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 14, 0), new THREE.Vector3(0, 14, 0)]);
@@ -42,6 +54,23 @@ export class Tower {
 
     update(delta, champion, game) {
         if (this.stats.dead) return; // Tower destroyed?
+
+        // Optional: scale towers over time while preserving HP ratio
+        if (game && typeof game.gameTime === 'number') {
+            const currentPct = this.stats.hp / this.stats.maxHp;
+            const newStats = computeTowerStats('outer', game.gameTime);
+            // Preserve current HP percentage when scaling
+            newStats.hp = Math.max(1, newStats.maxHp * currentPct);
+            this.stats = newStats;
+            this.range = this.stats.attackRange;
+            this.fireRate = 1.0 / this.stats.attackSpeed;
+
+            if (Math.floor(game.gameTime) % 5 === 0 && Math.random() < 0.01) {
+                console.log(`Tower ${this.team} stats: HP ${this.stats.hp}/${this.stats.maxHp}, Range ${this.range}, Time ${game.gameTime}`);
+            }
+        } else {
+            console.warn("Tower update: gameTime is missing or invalid", game?.gameTime);
+        }
 
         if (this.cooldown > 0) this.cooldown -= delta;
 
@@ -82,7 +111,7 @@ export class Tower {
             this.laser.visible = true;
 
             // Update Laser position
-            const localTargetPos = target.mesh.position.clone().sub(this.position);
+            const localTargetPos = (target.mesh ? target.mesh.position : target.position).clone().sub(this.position);
             const positions = this.laser.geometry.attributes.position.array;
             positions[3] = localTargetPos.x;
             positions[4] = localTargetPos.y;
@@ -97,6 +126,10 @@ export class Tower {
         } else {
             this.laser.visible = false;
         }
+
+        // Update health bar
+        this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
+        this.healthBar.update(game.camera.instance);
     }
 
     fire(target, game) {

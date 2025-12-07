@@ -1,0 +1,114 @@
+import { createStats } from './Unit.js';
+
+export const Balance = {
+  minions: {
+    firstWaveTime: 20,      // seconds until first wave
+    waveInterval: 30,       // seconds between waves
+    scalingInterval: 90,    // minion stat ramp interval (seconds)
+  },
+
+  minionTemplates: {
+    melee: {
+      baseHp: 400,
+      hpPerInterval: 25,
+      baseAd: 20,
+      adPerInterval: 2,
+      baseArmor: 5,
+      armorPerInterval: 1,
+      attackRange: 2.0,
+      attackSpeed: 0.8,
+      moveSpeed: 6.0,
+    },
+    caster: {
+      baseHp: 260,
+      hpPerInterval: 15,
+      baseAd: 26,
+      adPerInterval: 3,
+      baseArmor: 0,
+      armorPerInterval: 0.5,
+      attackRange: 6.0,
+      attackSpeed: 0.8,
+      moveSpeed: 6.0,
+    },
+    siege: {
+      baseHp: 700,
+      hpPerInterval: 40,
+      baseAd: 35,
+      adPerInterval: 4,
+      baseArmor: 10,
+      armorPerInterval: 1.5,
+      attackRange: 7.5,
+      attackSpeed: 0.7,
+      moveSpeed: 5.5,
+    },
+  },
+
+  towerTemplates: {
+    outer: {
+      baseHp: 2500,
+      hpPerMinute: 50,
+      baseAd: 120,
+      adPerMinute: 8,
+      baseArmor: 25,
+      armorPerMinute: 1,
+      attackRange: 30.0,
+      attackSpeed: 1.0,
+    },
+  },
+
+  championTemplate: {
+    baseHp: 600,
+    hpPerLevel: 90,
+    baseAd: 60,
+    adPerLevel: 3,
+    baseArmor: 30,
+    armorPerLevel: 4,
+    baseMoveSpeed: 20,
+  },
+};
+
+export function getScalingIntervals(gameTimeSeconds) {
+  return Math.floor(gameTimeSeconds / Balance.minions.scalingInterval);
+}
+
+export function computeMinionStats(type, gameTimeSeconds) {
+  const t = Balance.minionTemplates[type];
+  const n = getScalingIntervals(gameTimeSeconds);
+  return createStats(
+    t.baseHp + t.hpPerInterval * n,
+    t.baseAd + t.adPerInterval * n,
+    t.attackRange,
+    t.attackSpeed,
+    t.baseArmor + t.armorPerInterval * n,
+    t.moveSpeed,
+    0 // magicResist placeholder
+  );
+}
+
+export function computeTowerStats(type, gameTimeSeconds) {
+  const t = Balance.towerTemplates[type];
+  const minutes = gameTimeSeconds / 60;
+  return createStats(
+    t.baseHp + t.hpPerMinute * minutes,
+    t.baseAd + t.adPerMinute * minutes,
+    t.attackRange,
+    t.attackSpeed,
+    t.baseArmor + t.armorPerMinute * minutes,
+    0,
+    0
+  );
+}
+
+export function computeChampionStats(level) {
+  const c = Balance.championTemplate;
+  return createStats(
+    c.baseHp + c.hpPerLevel * (level - 1),
+    c.baseAd + c.adPerLevel * (level - 1),
+    10, // base attack range placeholder
+    1.0, // base attack speed
+    c.baseArmor + c.armorPerLevel * (level - 1),
+    c.baseMoveSpeed,
+    0
+  );
+}
+

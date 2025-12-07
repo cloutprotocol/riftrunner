@@ -3,7 +3,7 @@ import { Minimap } from './Minimap.js';
 import { AbilitiesUI } from './AbilitiesUI.js';
 import { Shop } from './Shop.js';
 import { Champion } from './Champion.js';
-import { Map } from './Map.js';
+import { GameMap } from './GameMap.js';
 import { Camera } from './Camera.js';
 import { Input } from './Input.js';
 import { VFXManager } from './VFXManager.js';
@@ -45,19 +45,29 @@ export class Game {
         dirLight.shadow.camera.bottom = -150;
         this.scene.add(dirLight);
 
-        this.scene.add(dirLight);
+        // Hover/select infrastructure (must initialize before Map/Champion)
+        this.hoverObjects = [];
+        this.hoverUnits = new Map(); // uuid -> unit
+        this.hoveredUnit = null;
 
-        // Components
-        this.map = new Map(this.scene, this); // Pass this (game)
-        this.champion = new Champion(this.scene, this);
-        this.camera = new Camera(this.champion.mesh);
-        this.input = new Input(this.scene, this.camera.instance, this.champion, this.map);
+        // Register hoverable helper
+        this.registerHoverable = (unit, mesh) => {
+            this.hoverObjects.push(mesh);
+            this.hoverUnits.set(mesh.uuid, unit);
+        };
+
+        // Minions & Waves
+        this.minions = [];
 
         // VFX
         this.vfx = new VFXManager(this.scene);
 
-        // Minions & Waves
-        this.minions = [];
+        // Components
+        this.map = new GameMap(this.scene, this); // Pass this (game)
+        this.champion = new Champion(this.scene, this);
+        this.camera = new Camera(this.champion.mesh);
+        this.input = new Input(this.scene, this.camera.instance, this.champion, this.map, this);
+
         this.waveManager = new WaveManager(this);
 
         // GUI
@@ -73,6 +83,7 @@ export class Game {
 
         // Clock
         this.clock = new THREE.Clock();
+        this.gameTime = 0; // seconds
 
         // FPS Counter
         this.fpsDiv = document.createElement('div');
@@ -98,12 +109,42 @@ export class Game {
         projectile.game = this;
     }
 
+    registerHoverable(unit, object3D) {
+        this.hoverObjects.push(object3D);
+        this.hoverUnits.set(object3D.uuid, unit);
+    }
+
+    setHoveredUnit(unit) {
+        this.hoveredUnit = unit || null;
+        // Champion health bar always on
+        if (this.champion && this.champion.healthBar) {
+            this.champion.healthBar.setVisible(true);
+        }
+        // Minions
+        for (const m of this.minions) {
+            if (m.healthBar) m.healthBar.setVisible(unit === m);
+        }
+        // Towers
+        if (this.map && this.map.towers) {
+            for (const t of this.map.towers) {
+                if (t.healthBar) t.healthBar.setVisible(unit === t);
+            }
+        }
+        // Nexuses
+        if (this.map && this.map.nexuses) {
+            for (const n of this.map.nexuses) {
+                if (n.healthBar) n.healthBar.setVisible(unit === n);
+            }
+        }
+    }
+
     start() {
         this.renderer.setAnimationLoop(() => this.update());
     }
 
     update() {
         const delta = this.clock.getDelta();
+        this.gameTime += delta;
         const now = performance.now();
 
         // FPS Counter Logic
@@ -119,14 +160,19 @@ export class Game {
         this.camera.update();
         this.gui.update();
         this.vfx.update(delta);
-        this.waveManager.update(delta);
+        this.waveManager.update(delta, this.gameTime);
 
         // Update Minions
-        const allUnits = [...this.minions, ...this.map.towers, this.champion];
-
         for (let i = this.minions.length - 1; i >= 0; i--) {
             const minion = this.minions[i];
-            minion.update(delta, allUnits, this);
+            // Filter enemies: opposite team minions, towers, nexuses, and champion
+            const enemies = [
+                ...this.minions.filter(m => m.team !== minion.team),
+                ...this.map.towers.filter(t => t.team !== minion.team),
+                ...this.map.nexuses.filter(n => n.team !== minion.team),
+                this.champion
+            ];
+            minion.update(delta, enemies, this);
         }
 
         // Update Towers

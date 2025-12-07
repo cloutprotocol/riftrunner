@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createStats, applyDamage } from './Unit.js';
+import { HealthBar } from './HealthBar.js';
 
 export class Nexus {
     constructor(scene, position, team, game) {
@@ -45,6 +46,17 @@ export class Nexus {
 
         // Collider
         this.collider = new THREE.Box3().setFromObject(this.group);
+
+        // Health Bar
+        this.healthBar = new HealthBar(this.group, {
+            width: 5,
+            height: 0.3,
+            yOffset: 12.0,
+            show: false,
+            team: this.team,
+            maxHp: this.stats.maxHp
+        });
+        this.game.registerHoverable(this, this.group);
     }
 
     update(delta) {
@@ -55,6 +67,10 @@ export class Nexus {
         this.ring1.rotation.y += delta * 0.3;
         this.ring2.rotation.x += delta * 0.3;
         this.ring2.rotation.z += delta * 0.5;
+
+        // Update HP bar
+        this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
+        this.healthBar.update(this.game.camera.instance);
     }
 
     takeDamage(amount) {

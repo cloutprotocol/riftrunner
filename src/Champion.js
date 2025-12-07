@@ -1,18 +1,21 @@
 import * as THREE from 'three';
 import { AbilityManager } from './Ability.js';
 import { createStats, applyDamage } from './Unit.js';
+import { computeChampionStats } from './Balance.js';
+import { HealthBar } from './HealthBar.js';
 
 export class Champion {
     constructor(scene, game) {
         this.scene = scene;
         this.game = game; // Store game reference
-        this.speed = 20; // units per second
+        this.level = 1;
+        this.stats = computeChampionStats(this.level);
+        this.speed = this.stats.moveSpeed; // units per second
         this.target = null;
         this.velocity = new THREE.Vector3();
         this.team = 'blue';
 
-        // Stats
-        this.stats = createStats(1000, 60, 10, 1.0, 30, 20); // HP, AD, Range, AS, Armor, Speed
+        // Stats already initialized above via Balance
 
         // Mesh (Cube)
         const geometry = new THREE.BoxGeometry(2, 4, 2);
@@ -22,6 +25,17 @@ export class Champion {
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
         this.scene.add(this.mesh);
+
+        // Health Bar (always visible for player champion)
+        this.healthBar = new HealthBar(this.mesh, {
+            width: 3,
+            height: 0.3,
+            yOffset: 3.0,
+            show: true,
+            team: this.team,
+            maxHp: this.stats.maxHp
+        });
+        this.game.registerHoverable(this, this.mesh);
 
         // Abilities
         this.abilityManager = new AbilityManager(this, this.scene);
@@ -55,6 +69,10 @@ export class Champion {
     }
 
     update(delta, obstacles) {
+        // Update Health Bar first (even if not moving)
+        this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
+        this.healthBar.update(this.game.camera.instance);
+
         // Update Abilities
         this.abilityManager.update(delta);
 

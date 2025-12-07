@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Tower } from './Tower.js';
 import { Nexus } from './Nexus.js';
 
-export class Map {
+export class GameMap {
     constructor(scene, game) {
         this.scene = scene;
         this.game = game; // Need game for Nexus
@@ -128,6 +128,9 @@ export class Map {
         const nexus = new Nexus(this.scene, new THREE.Vector3(x, 0, z), team, this.game);
         this.nexuses.push(nexus);
         this.obstacles.push(nexus.collider);
+        if (this.game && this.game.registerHoverable) {
+            this.game.registerHoverable(nexus, nexus.group);
+        }
     }
 
     createTowers() {
@@ -170,6 +173,9 @@ export class Map {
         const tower = new Tower(this.scene, new THREE.Vector3(x, 0, z), team);
         this.towers.push(tower);
         this.obstacles.push(tower.collider);
+        if (this.game && this.game.registerHoverable) {
+            this.game.registerHoverable(tower, tower.group);
+        }
     }
 
     createLane(x, z, width, length, color, rotation = 0) {
