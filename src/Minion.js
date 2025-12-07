@@ -3,6 +3,57 @@ import { createStats, applyDamage } from './Unit.js';
 import { HealthBar } from './HealthBar.js';
 import { Projectile } from './Projectile.js';
 
+// Shared assets to reduce draw calls and memory
+const MinionAssets = {
+    geometries: {},
+    materials: {},
+    init() {
+        if (this.initialized) return;
+
+        // Geometries
+        this.geometries.melee = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+        this.geometries.caster = new THREE.ConeGeometry(0.9, 1.6, 6);
+        this.geometries.siege = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
+
+        // Edges
+        this.geometries.meleeEdges = new THREE.EdgesGeometry(this.geometries.melee);
+        this.geometries.casterEdges = new THREE.EdgesGeometry(this.geometries.caster);
+        this.geometries.siegeEdges = new THREE.EdgesGeometry(this.geometries.siege);
+
+        // Materials (Toon)
+        const toonMat = (col) => new THREE.MeshToonMaterial({
+            color: col,
+            // Removed emissive to prevent color washing/tinting issues
+        });
+
+        this.materials.blueMelee = toonMat(0x3b6cff);
+        this.materials.redMelee = toonMat(0xff3b3b);
+        this.materials.blueCaster = toonMat(0x3b6cff); // Same color for now, distinct geo
+        this.materials.redCaster = toonMat(0xff3b3b);
+        this.materials.siege = toonMat(0xffaa00);
+
+        this.initialized = true;
+    },
+    get(type, team) {
+        this.init();
+        let geo, mat, edges;
+        if (type === 'siege') {
+            geo = this.geometries.siege;
+            mat = this.materials.siege;
+            edges = this.geometries.siegeEdges;
+        } else if (type === 'caster') {
+            geo = this.geometries.caster;
+            mat = team === 'blue' ? this.materials.blueCaster : this.materials.redCaster;
+            edges = this.geometries.casterEdges;
+        } else {
+            geo = this.geometries.melee;
+            mat = team === 'blue' ? this.materials.blueMelee : this.materials.redMelee;
+            edges = this.geometries.meleeEdges;
+        }
+        return { geometry: geo, material: mat, edges: edges };
+    }
+};
+
 export class Minion {
     constructor(scene, team, path, stats = null, type = 'melee') {
         this.scene = scene;
@@ -19,43 +70,14 @@ export class Minion {
         this.group.position.set(startPos.x, 1, startPos.z); // y=1 for height
         this.scene.add(this.group);
 
-        // Visuals by type
-        const baseColor = team === 'blue' ? 0x3b6cff : 0xff3b3b;
-        let geometry;
-        let material;
-
-        // Use Toon material for noir look
-        const toonMat = (col) => new THREE.MeshToonMaterial({
-            color: col,
-            emissive: col,
-            emissiveIntensity: 0.2
-        });
-
-        if (this.type === 'melee') {
-            geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-            material = toonMat(baseColor);
-        } else if (this.type === 'caster') {
-            geometry = new THREE.ConeGeometry(0.9, 1.6, 6);
-            material = toonMat(baseColor);
-        } else if (this.type === 'siege') {
-            geometry = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
-            material = toonMat(0xffaa00);
-        } else {
-            geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-            material = toonMat(baseColor);
-        }
-        this.mesh = new THREE.Mesh(geometry, material);
+        // Visuals (Shared)
+        const assets = MinionAssets.get(type, team);
+        this.mesh = new THREE.Mesh(assets.geometry, assets.material);
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
 
-        // Add Outline
-        const edges = new THREE.EdgesGeometry(geometry);
-        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000 })); // Black outline for units? Or white?
-        // User asked for "monotone black and white cross hatch". 
-        // Let's try White outline for visibility against dark ground, or Black if unit is bright.
-        // Units are colored (Blue/Red). White outline might look "Tron". Black outline looks "Cartoon".
-        // Given the dark map, White or bright Grey outline is better for visibility.
-        line.material.color.setHex(0xffffff);
+        // Add Outline (Shared Geometry)
+        const line = new THREE.LineSegments(assets.edges, new THREE.LineBasicMaterial({ color: 0xffffff }));
         this.mesh.add(line);
 
         this.group.add(this.mesh);
@@ -113,7 +135,6 @@ export class Minion {
             this.target = this.spawnGrace > 0 ? null : this.findTarget(enemies, game);
         }
 
-        // 2. Behavior
         // 2. Behavior
         // Prioritize path following unless target is very close or we are already fighting
         const targetPos = this.target ? this.getTargetPosition(this.target) : new THREE.Vector3();
@@ -197,10 +218,14 @@ export class Minion {
         if (game && game.minions) {
             for (const other of game.minions) {
                 if (other === this || !other.active || other.stats.dead) continue;
-                const dist = currentPos.distanceTo(other.group.position);
-                if (dist < 3.0) { // Separation radius (increased)
-                    const push = new THREE.Vector3().subVectors(currentPos, other.group.position);
-                    push.y = 0;
+                // Quick distance check before full math
+                const dx = currentPos.x - other.group.position.x;
+                const dz = currentPos.z - other.group.position.z;
+                const distSq = dx * dx + dz * dz;
+
+                if (distSq < 9.0) { // 3.0 squared
+                    const dist = Math.sqrt(distSq);
+                    const push = new THREE.Vector3(dx, 0, dz);
                     const weight = other.team === this.team ? 1.0 : 0.35; // avoid allies more than enemies
                     push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.15, dist));
                     separation.add(push);
@@ -272,9 +297,16 @@ export class Minion {
         }
 
         // 5. Check Other Minions (Enemy only)
+        // Optimization: Distance check first
         for (const minion of game.minions) {
             if (minion === this || !minion.active || minion.stats.dead) continue;
             if (minion.team === this.team) continue;
+
+            // Quick dist check
+            const dx = nextPos.x - minion.group.position.x;
+            const dz = nextPos.z - minion.group.position.z;
+            if (dx * dx + dz * dz > 4.0) continue; // 2.0 radius squared
+
             if (box.intersectsBox(minion.collider)) return true;
         }
 

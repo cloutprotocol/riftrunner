@@ -150,8 +150,14 @@ export class Projectile {
             // Explosion
             this.game.vfx.createExplosion(this.position, this.color);
 
-            // Camera Shake (small for normal hits)
-            this.game.camera.shake(0.2, 0.15);
+            // Camera Shake (Only for player involved hits or structure hits)
+            const isPlayerSource = this.source === this.game.champion;
+            const isPlayerTarget = unit === this.game.champion;
+            const isStructure = unit.constructor?.name === 'Tower' || unit.constructor?.name === 'Nexus';
+
+            if (isPlayerSource || isPlayerTarget || isStructure) {
+                this.game.camera.shake(0.2, 0.15);
+            }
         }
 
         // Minion Aggro Logic (if champion hit champion)
