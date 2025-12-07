@@ -12,11 +12,59 @@ export class GUI {
         this.container.style.height = '100%';
         this.container.style.pointerEvents = 'none'; // Let clicks pass through to canvas
         document.body.appendChild(this.container);
+
+        this.createDeathScreen();
     }
 
     addComponent(component) {
         this.components.push(component);
         this.container.appendChild(component.element);
+    }
+
+    createDeathScreen() {
+        this.deathScreen = document.createElement('div');
+        this.deathScreen.style.position = 'absolute';
+        this.deathScreen.style.top = '0';
+        this.deathScreen.style.left = '0';
+        this.deathScreen.style.width = '100%';
+        this.deathScreen.style.height = '100%';
+        this.deathScreen.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        this.deathScreen.style.display = 'none';
+        this.deathScreen.style.flexDirection = 'column';
+        this.deathScreen.style.justifyContent = 'center';
+        this.deathScreen.style.alignItems = 'center';
+        this.deathScreen.style.zIndex = '1000';
+
+        const text = document.createElement('h1');
+        text.innerText = 'YOU DIED';
+        text.style.color = '#ff0000';
+        text.style.fontFamily = 'serif'; // Dark Souls vibe
+        text.style.fontSize = '5rem';
+        text.style.textShadow = '0 0 10px #000';
+        text.style.margin = '0';
+        this.deathScreen.appendChild(text);
+
+        this.respawnTimerText = document.createElement('h2');
+        this.respawnTimerText.innerText = 'Respawn in 5...';
+        this.respawnTimerText.style.color = '#cccccc';
+        this.respawnTimerText.style.fontFamily = 'monospace';
+        this.respawnTimerText.style.fontSize = '2rem';
+        this.respawnTimerText.style.marginTop = '20px';
+        this.deathScreen.appendChild(this.respawnTimerText);
+
+        this.container.appendChild(this.deathScreen);
+    }
+
+    showDeathScreen() {
+        this.deathScreen.style.display = 'flex';
+    }
+
+    hideDeathScreen() {
+        this.deathScreen.style.display = 'none';
+    }
+
+    updateDeathTimer(seconds) {
+        this.respawnTimerText.innerText = `Respawn in ${Math.ceil(seconds)}...`;
     }
 
     update() {

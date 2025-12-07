@@ -77,13 +77,10 @@ export class Projectile {
                 this.destroy();
 
                 // Apply Damage
-                // We need the Unit object to apply damage to stats.
-                // If this.target is the mesh, we can't easily get the stats unless we link them.
-                // Tower.js passed `target.mesh`. I should update Tower.js to pass the Unit.
-                // But for now, let's see if we can hack it or if I should fix Tower.js first.
-                // I'll fix Tower.js to pass the Unit, so `this.target` is the Unit.
-
-                if (this.target.stats) {
+                if (this.target.takeDamage) {
+                    this.target.takeDamage(this.damage);
+                    console.log(`Hit! Target HP: ${this.target.stats ? this.target.stats.hp : '?'}`);
+                } else if (this.target.stats) {
                     applyDamage(this.target.stats, this.damage);
                     console.log(`Hit! Target HP: ${this.target.stats.hp}`);
                 }

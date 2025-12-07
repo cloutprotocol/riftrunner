@@ -69,6 +69,17 @@ export class Champion {
     }
 
     update(delta, obstacles) {
+        if (this.stats.dead) {
+            // Respawn Timer
+            this.respawnTimer -= delta;
+            this.game.gui.updateDeathTimer(this.respawnTimer);
+
+            if (this.respawnTimer <= 0) {
+                this.respawn();
+            }
+            return; // Skip movement/abilities/healthbar update
+        }
+
         // Update Health Bar first (even if not moving)
         this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
         this.healthBar.update(this.game.camera.instance);
@@ -76,59 +87,60 @@ export class Champion {
         // Update Abilities
         this.abilityManager.update(delta);
 
-        // Update Selection Ring
-        this.selectionRing.position.x = this.mesh.position.x;
-        this.selectionRing.position.z = this.mesh.position.z;
+        // Movement Logic
+        if (this.target) {
+            const currentPos = this.mesh.position.clone();
+            const direction = new THREE.Vector3().subVectors(this.target, currentPos);
+            const distance = direction.length();
 
-        if (!this.target) return;
+            if (distance < 0.5) {
+                this.target = null;
+                this.marker.visible = false;
+                return;
+            }
 
-        const currentPos = this.mesh.position.clone();
-        const direction = new THREE.Vector3().subVectors(this.target, currentPos);
-        const distance = direction.length();
+            direction.normalize();
 
-        if (distance < 0.5) {
-            this.target = null;
-            this.marker.visible = false;
-            return;
+            // Rotate to face target (Project to XZ plane to avoid tilting)
+            const lookTarget = this.mesh.position.clone().add(direction);
+            lookTarget.y = this.mesh.position.y; // Force same height
+            this.mesh.lookAt(lookTarget);
+
+            const moveDistance = this.speed * delta;
+
+            // Sliding Collision: Try moving X and Z independently
+            const nextPos = currentPos.clone();
+
+            // Try X movement
+            const nextPosX = nextPos.clone();
+            nextPosX.x += direction.x * moveDistance;
+            if (!this.checkCollision(nextPosX, obstacles)) {
+                nextPos.x = nextPosX.x;
+            }
+
+            // Try Z movement
+            const nextPosZ = nextPos.clone();
+            nextPosZ.z += direction.z * moveDistance;
+            if (!this.checkCollision(nextPosZ, obstacles)) {
+                nextPos.z = nextPosZ.z;
+            }
+
+            // If we couldn't move at all (stuck), stop
+            if (nextPos.equals(currentPos)) {
+                // Optional: check if we are really close to target?
+                // For now, if blocked on both axes, we stop.
+                // But maybe we just keep trying?
+                // If we are blocked, we might want to clear target if we are "close enough" or just stuck?
+                // Let's just update position. If it didn't change, effectively we stopped.
+            }
+
+            this.mesh.position.copy(nextPos);
+            this.updateCollider();
+
+            // Update selection ring
+            this.selectionRing.position.x = this.mesh.position.x;
+            this.selectionRing.position.z = this.mesh.position.z;
         }
-
-        direction.normalize();
-
-        // Rotate to face target (Project to XZ plane to avoid tilting)
-        const lookTarget = this.mesh.position.clone().add(direction);
-        lookTarget.y = this.mesh.position.y; // Force same height
-        this.mesh.lookAt(lookTarget);
-
-        const moveDistance = this.speed * delta;
-
-        // Sliding Collision: Try moving X and Z independently
-        const nextPos = currentPos.clone();
-
-        // Try X movement
-        const nextPosX = nextPos.clone();
-        nextPosX.x += direction.x * moveDistance;
-        if (!this.checkCollision(nextPosX, obstacles)) {
-            nextPos.x = nextPosX.x;
-        }
-
-        // Try Z movement
-        const nextPosZ = nextPos.clone();
-        nextPosZ.z += direction.z * moveDistance;
-        if (!this.checkCollision(nextPosZ, obstacles)) {
-            nextPos.z = nextPosZ.z;
-        }
-
-        // If we couldn't move at all (stuck), stop
-        if (nextPos.equals(currentPos)) {
-            // Optional: check if we are really close to target?
-            // For now, if blocked on both axes, we stop.
-            // But maybe we just keep trying?
-            // If we are blocked, we might want to clear target if we are "close enough" or just stuck?
-            // Let's just update position. If it didn't change, effectively we stopped.
-        }
-
-        this.mesh.position.copy(nextPos);
-        this.updateCollider();
     }
 
     updateCollider() {
@@ -149,5 +161,48 @@ export class Champion {
             }
         }
         return false;
+    }
+
+    takeDamage(amount) {
+        if (this.stats.dead) return;
+
+        applyDamage(this.stats, amount);
+
+        if (this.stats.dead) {
+            this.die();
+        }
+    }
+
+    die() {
+        this.stats.dead = true;
+        this.mesh.visible = false;
+        this.healthBar.setVisible(false);
+        this.selectionRing.visible = false;
+        this.marker.visible = false;
+        this.target = null;
+
+        // Timer: 5s base + 2s per minute
+        const gameMinutes = this.game.gameTime / 60;
+        this.respawnTimer = 5 + (gameMinutes * 2);
+
+        this.game.gui.showDeathScreen();
+        console.log(`Champion died. Respawn in ${this.respawnTimer.toFixed(1)}s`);
+    }
+
+    respawn() {
+        this.stats.dead = false;
+        this.stats.hp = this.stats.maxHp;
+        this.mesh.visible = true;
+        this.healthBar.setVisible(true);
+        this.selectionRing.visible = true;
+
+        // Reset Position (Blue Base)
+        this.mesh.position.set(-80, 2, 80);
+        this.updateCollider();
+        this.selectionRing.position.x = this.mesh.position.x;
+        this.selectionRing.position.z = this.mesh.position.z;
+
+        this.game.gui.hideDeathScreen();
+        console.log("Champion respawned!");
     }
 }
