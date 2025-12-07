@@ -2,6 +2,7 @@ export class AbilitiesUI {
     constructor(game) {
         this.game = game;
         this.element = document.createElement('div');
+        this.element.dataset.interactive = 'true';
         this.element.style.position = 'absolute';
         this.element.style.bottom = '20px';
         this.element.style.left = '50%';

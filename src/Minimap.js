@@ -7,6 +7,7 @@ export class Minimap {
         this.mapScale = 1.0; // Scale factor
 
         this.element = document.createElement('div');
+        this.element.dataset.interactive = 'true';
         this.element.style.position = 'absolute';
         this.element.style.bottom = '20px';
         this.element.style.right = '20px';
@@ -17,6 +18,7 @@ export class Minimap {
         this.element.style.pointerEvents = 'auto'; // Allow interaction if needed later
 
         this.canvas = document.createElement('canvas');
+        this.canvas.dataset.interactive = 'true';
         this.canvas.width = this.size;
         this.canvas.height = this.size;
         this.element.appendChild(this.canvas);

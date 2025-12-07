@@ -97,18 +97,22 @@ export class Minion {
         // 2. Behavior
         // 2. Behavior
         // Prioritize path following unless target is very close or we are already fighting
-        const distToTarget = this.target ? this.group.position.distanceTo(this.getTargetPosition(this.target)) : Infinity;
-        const engageRange = this.stats.attackRange;
+        const targetPos = this.target ? this.getTargetPosition(this.target) : new THREE.Vector3();
+        const distToTarget = this.target ? this.group.position.distanceTo(targetPos) : Infinity;
+
+        // Effective range includes target radius (so melee can hit large towers)
+        const targetRadius = this.target ? this.getTargetRadius(this.target) : 0;
+        const engageRange = this.stats.attackRange + targetRadius;
 
         // If we have a target and are in range (or close enough to chase effectively off-path)
-        if (this.target && (distToTarget <= engageRange || distToTarget < 10)) {
+        if (this.target && (distToTarget <= engageRange || distToTarget < 10 + targetRadius)) {
             if (distToTarget <= engageRange && this.spawnGrace <= 0) {
                 if (this.attackCooldown <= 0) {
                     this.attack(this.target, game);
                     this.attackCooldown = 1 / this.stats.attackSpeed;
                 }
             } else {
-                this.moveTowards(this.getTargetPosition(this.target), delta, game);
+                this.moveTowards(targetPos, delta, game);
             }
         } else {
             // Move along path (ignore distant targets to stay in lane)
@@ -127,7 +131,7 @@ export class Minion {
                 }
             } else if (this.target) {
                 // End of path, free chase
-                this.moveTowards(this.getTargetPosition(this.target), delta, game);
+                this.moveTowards(targetPos, delta, game);
             }
         }
 
@@ -262,6 +266,15 @@ export class Minion {
         if (target.group) return target.group.position;
         if (target.mesh) return target.mesh.position;
         return target.position;
+    }
+
+    getTargetRadius(target) {
+        const ctor = target.constructor?.name;
+        if (ctor === 'Tower') return 4.5; // Base radius + plates
+        if (ctor === 'Nexus') return 6.0; // Ring radius
+        if (ctor === 'Minion') return 1.0;
+        if (ctor === 'Champion') return 1.0;
+        return 0;
     }
 
     findTarget(enemies, game) {

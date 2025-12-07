@@ -42,6 +42,7 @@ export class Shop {
 
         // UI - Modal overlay
         this.overlay = document.createElement('div');
+        this.overlay.dataset.interactive = 'true';
         this.overlay.style.position = 'fixed';
         this.overlay.style.top = '0';
         this.overlay.style.left = '0';
@@ -56,6 +57,7 @@ export class Shop {
 
         // Modal container
         this.element = document.createElement('div');
+        this.element.dataset.interactive = 'true';
         this.element.style.width = '600px';
         this.element.style.maxHeight = '80vh';
         this.element.style.background = 'rgba(20, 20, 30, 0.95)';

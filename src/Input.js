@@ -14,6 +14,8 @@ export class Input {
         window.addEventListener('pointerdown', (e) => this.onPointerDown(e));
         window.addEventListener('pointermove', (e) => this.onPointerMove(e));
         window.addEventListener('keydown', (e) => this.onKeyDown(e));
+        // Separate map click (right-click) from enemy click (left-click)
+        window.addEventListener('contextmenu', (e) => this.onContextMenu(e));
     }
 
     onKeyDown(event) {
@@ -42,9 +44,8 @@ export class Input {
     }
 
     onPointerDown(event) {
-        // Ignore clicks on GUI overlay (e.g., minimap, abilities)
-        const gui = document.getElementById('gui-layer');
-        if (gui && gui.contains(event.target)) {
+        // Ignore clicks on explicitly interactive GUI (minimap, shop, abilities)
+        if (event.target && event.target.closest("[data-interactive='true']")) {
             return;
         }
 
@@ -54,26 +55,44 @@ export class Input {
 
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
-        // First, try to attack a hovered enemy unit if clicked on it
-        const unitHits = this.raycaster.intersectObjects(this.game.hoverObjects, true);
-        if (unitHits.length > 0) {
-            let obj = unitHits[0].object;
-            let unit = null;
-            // Walk up parents to find mapped unit
-            while (obj) {
-                unit = this.game.hoverUnits.get(obj.uuid);
-                if (unit) break;
-                obj = obj.parent;
-            }
-            if (unit && unit.team && unit.team !== this.champion.team && unit.stats && !unit.stats.dead) {
-                if (typeof this.champion.setAttackTarget === 'function') {
-                    this.champion.setAttackTarget(unit);
-                    return; // consume click as attack command
+        // Left-click: attack enemy unit if clicked; otherwise treat as map move
+        if (event.button === 0) {
+            const unitHits = this.raycaster.intersectObjects(this.game.hoverObjects, true);
+            if (unitHits.length > 0) {
+                let obj = unitHits[0].object;
+                let unit = null;
+                while (obj) {
+                    unit = this.game.hoverUnits.get(obj.uuid);
+                    if (unit) break;
+                    obj = obj.parent;
+                }
+                if (unit && unit.team && unit.team !== this.champion.team && unit.stats && !unit.stats.dead) {
+                    if (typeof this.champion.setAttackTarget === 'function') {
+                        this.champion.setAttackTarget(unit);
+                        return;
+                    }
                 }
             }
+            // Fallback: left-click on ground moves character
+            const groundHits = this.raycaster.intersectObject(this.map.ground);
+            if (groundHits.length > 0) {
+                const point = groundHits[0].point;
+                this.champion.setTarget(point);
+                if (typeof this.champion.clearAttackTarget === 'function') this.champion.clearAttackTarget();
+            }
+            return;
         }
 
-        // Otherwise, move command to ground
+        // For any other button we do nothing here.
+    }
+
+    onContextMenu(event) {
+        // Right-click: move command to ground
+        event.preventDefault();
+        if (event.target && event.target.closest("[data-interactive='true']")) return;
+        this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+        this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        this.raycaster.setFromCamera(this.mouse, this.camera);
         const groundHits = this.raycaster.intersectObject(this.map.ground);
         if (groundHits.length > 0) {
             const point = groundHits[0].point;
