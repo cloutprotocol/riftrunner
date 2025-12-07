@@ -49,20 +49,36 @@ export class Input {
         }
 
         // Calculate mouse position in normalized device coordinates
-        // (-1 to +1) for both components
         this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
         this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
-        // Intersect against ground only
-        const intersects = this.raycaster.intersectObject(this.map.ground);
+        // First, try to attack a hovered enemy unit if clicked on it
+        const unitHits = this.raycaster.intersectObjects(this.game.hoverObjects, true);
+        if (unitHits.length > 0) {
+            let obj = unitHits[0].object;
+            let unit = null;
+            // Walk up parents to find mapped unit
+            while (obj) {
+                unit = this.game.hoverUnits.get(obj.uuid);
+                if (unit) break;
+                obj = obj.parent;
+            }
+            if (unit && unit.team && unit.team !== this.champion.team && unit.stats && !unit.stats.dead) {
+                if (typeof this.champion.setAttackTarget === 'function') {
+                    this.champion.setAttackTarget(unit);
+                    return; // consume click as attack command
+                }
+            }
+        }
 
-        if (intersects.length > 0) {
-            const point = intersects[0].point;
-            // Validate point (optional: check if inside wall?)
-            // For now, just set target, Champion handles collision during movement
+        // Otherwise, move command to ground
+        const groundHits = this.raycaster.intersectObject(this.map.ground);
+        if (groundHits.length > 0) {
+            const point = groundHits[0].point;
             this.champion.setTarget(point);
+            if (typeof this.champion.clearAttackTarget === 'function') this.champion.clearAttackTarget();
         }
     }
 

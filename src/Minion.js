@@ -69,6 +69,9 @@ export class Minion {
 
         // Spawn grace: ignore aggro/attacks for a short time to avoid "out of gate" skirmishes
         this.spawnGrace = 1.2; // seconds
+        // Temporary slow state applied by abilities
+        this.slowMult = 1.0;
+        this.slowTimer = 0.0;
     }
 
     update(delta, enemies, game) {
@@ -80,6 +83,10 @@ export class Minion {
 
         if (this.attackCooldown > 0) this.attackCooldown -= delta;
         if (this.spawnGrace > 0) this.spawnGrace -= delta;
+        if (this.slowTimer > 0) {
+            this.slowTimer -= delta;
+            if (this.slowTimer <= 0) this.slowMult = 1.0;
+        }
 
         // 1. Target Acquisition
         if ((!this.target || this.target.stats?.dead)) {
@@ -88,20 +95,23 @@ export class Minion {
         }
 
         // 2. Behavior
-        if (this.target) {
-            const targetPos = this.getTargetPosition(this.target);
-            const dist = this.group.position.distanceTo(targetPos);
+        // 2. Behavior
+        // Prioritize path following unless target is very close or we are already fighting
+        const distToTarget = this.target ? this.group.position.distanceTo(this.getTargetPosition(this.target)) : Infinity;
+        const engageRange = this.stats.attackRange;
 
-            if (dist <= this.stats.attackRange && this.spawnGrace <= 0) {
+        // If we have a target and are in range (or close enough to chase effectively off-path)
+        if (this.target && (distToTarget <= engageRange || distToTarget < 10)) {
+            if (distToTarget <= engageRange && this.spawnGrace <= 0) {
                 if (this.attackCooldown <= 0) {
                     this.attack(this.target, game);
                     this.attackCooldown = 1 / this.stats.attackSpeed;
                 }
             } else {
-                this.moveTowards(targetPos, delta, game);
+                this.moveTowards(this.getTargetPosition(this.target), delta, game);
             }
         } else {
-            // Move along path
+            // Move along path (ignore distant targets to stay in lane)
             if (this.currentPathIndex < this.path.length) {
                 const waypoint = this.path[this.currentPathIndex];
 
@@ -110,11 +120,14 @@ export class Minion {
                 const dz = this.group.position.z - waypoint.z;
                 const distSq = dx * dx + dz * dz;
 
-                if (distSq < 1.0) { // Epsilon squared
+                if (distSq < 2.0) { // Waypoint reached radius
                     this.currentPathIndex++;
                 } else {
                     this.moveTowards(waypoint, delta, game);
                 }
+            } else if (this.target) {
+                // End of path, free chase
+                this.moveTowards(this.getTargetPosition(this.target), delta, game);
             }
         }
 
@@ -178,7 +191,7 @@ export class Minion {
             direction.addScaledVector(separation, 2.0).normalize(); // Increased weight
         }
 
-        const moveDist = this.stats.moveSpeed * delta;
+        const moveDist = this.stats.moveSpeed * (this.slowMult ?? 1.0) * delta;
         const nextPos = currentPos.clone();
 
         // Try X

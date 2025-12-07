@@ -199,10 +199,15 @@ class WAbility extends Ability {
             apRatio: 0.6, damageType: 'magic', range: 15, radius: 4, color: 0xff00ff
         });
         this.activeTime = 0;
+        this.duration = 2.5; // seconds active
+        this.tickInterval = 0.25; // DoT tick
+        this._tickTimer = 0;
+        this.slowMult = 0.6; // 40% slow
+        this.slowDuration = 0.5; // slow lasts per tick
         this.center = new THREE.Vector3();
 
-        // Visual Ring
-        const geo = new THREE.RingGeometry(this.radius - 0.5, this.radius, 32);
+        // Visual Ring (double ring for thicker effect)
+        const geo = new THREE.RingGeometry(this.radius - 0.6, this.radius, 48);
         const mat = new THREE.MeshBasicMaterial({ color: this.color, side: THREE.DoubleSide, transparent: true, opacity: 0.0 });
         this.ringMesh = new THREE.Mesh(geo, mat);
         this.ringMesh.rotation.x = -Math.PI / 2;
@@ -211,49 +216,56 @@ class WAbility extends Ability {
     }
 
     onActivate(mousePos) {
-        this.activeTime = 0.6; // brief wind-up
-        this.center.copy(mousePos || this.champion.mesh.position);
+        this.activeTime = this.duration;
+        this._tickTimer = 0;
+        this.center.copy(mousePos || this.champion.mesh.position.clone());
         this.ringMesh.visible = true;
-        this.ringMesh.material.opacity = 0.8;
+        this.ringMesh.material.opacity = 0.85;
         this.ringMesh.position.copy(this.center);
-        this.ringMesh.scale.set(0.1, 0.1, 0.1);
+        this.ringMesh.scale.set(1.0, 1.0, 1.0);
     }
 
     onUpdate(delta) {
-        if (this.activeTime > 0) {
-            this.activeTime -= delta;
-            const progress = 1.0 - (this.activeTime / 0.6);
-            const s = Math.max(0.1, progress);
-            this.ringMesh.scale.set(s, s, s);
-            if (this.activeTime <= 0) {
-                this.ringMesh.visible = false;
-                // Apply AoE damage at center
-                const dmg = this.computeDamage();
-                const enemies = [];
-                const game = this.champion.game;
-                if (game) {
-                    // Enemy minions
-                    enemies.push(...game.minions.filter(m => m.team !== this.champion.team));
-                    // Enemy towers
-                    if (game.map?.towers) enemies.push(...game.map.towers.filter(t => t.team !== this.champion.team));
-                }
-                const radiusSq = this.radius * this.radius;
-                enemies.forEach(e => {
-                    const pos = e.mesh?.position || e.group?.position || e.position;
-                    if (!pos) return;
-                    if (pos.distanceToSquared(this.center) <= radiusSq) {
-                        if (e.takeDamage) {
-                            const dealt = e.takeDamage(dmg, 'magic');
-                            if (e.stats?.dead && this.champion?.game?.champion === this.champion) {
-                                const xp = e.xpValue || 0;
-                                if (xp > 0) this.champion.gainXp(xp);
-                                const gold = e.goldValue || 0;
-                                if (gold > 0 && this.champion.game?.economy) this.champion.game.economy.addCoins(gold);
-                            }
-                        }
+        if (this.activeTime <= 0) return;
+        this.activeTime -= delta;
+
+        // Pulsing ring animation
+        const t = this.duration - this.activeTime;
+        const pulse = 1.0 + 0.05 * Math.sin(t * 8.0);
+        this.ringMesh.scale.set(pulse, pulse, pulse);
+        this.ringMesh.material.opacity = 0.55 + 0.3 * Math.sin(t * 6.0);
+        this.ringMesh.position.copy(this.center);
+
+        // Damage over time ticks
+        this._tickTimer += delta;
+        const game = this.champion.game;
+        if (!game) return;
+        const totalDamage = this.computeDamage();
+        const dps = totalDamage / this.duration;
+        const radiusSq = this.radius * this.radius;
+        while (this._tickTimer >= this.tickInterval) {
+            this._tickTimer -= this.tickInterval;
+            const dmg = dps * this.tickInterval;
+            const enemies = [
+                ...game.minions.filter(m => m.team !== this.champion.team),
+                ...game.map.towers.filter(t => t.team !== this.champion.team)
+            ];
+            for (const e of enemies) {
+                const pos = e.mesh?.position || e.group?.position || e.position;
+                if (!pos) continue;
+                if (pos.distanceToSquared(this.center) <= radiusSq) {
+                    if (e.takeDamage) e.takeDamage(dmg, 'magic');
+                    // Apply slow to units that can move
+                    if (e.constructor?.name === 'Minion') {
+                        e.slowMult = Math.min(e.slowMult ?? 1.0, this.slowMult);
+                        e.slowTimer = Math.max(e.slowTimer ?? 0, this.slowDuration);
                     }
-                });
+                }
             }
+        }
+
+        if (this.activeTime <= 0) {
+            this.ringMesh.visible = false;
         }
     }
 }

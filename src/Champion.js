@@ -3,6 +3,7 @@ import { AbilityManager } from './Ability.js';
 import { createStats, applyDamage } from './Unit.js';
 import { computeChampionStats, xpForLevel } from './Balance.js';
 import { HealthBar } from './HealthBar.js';
+import { Projectile } from './Projectile.js';
 
 export class Champion {
     constructor(scene, game) {
@@ -61,6 +62,14 @@ export class Champion {
         this.selectionRing.rotation.x = -Math.PI / 2;
         this.selectionRing.position.y = 0.05;
         this.scene.add(this.selectionRing);
+
+        // Basic attack
+        this.attackTarget = null;
+        this.attackCooldown = 0;
+
+        // Temporary slow (from enemy effects)
+        this.slowMult = 1.0;
+        this.slowTimer = 0.0;
     }
 
     setTarget(point) {
@@ -94,8 +103,52 @@ export class Champion {
         // Update Abilities
         this.abilityManager.update(delta);
 
-        // Movement Logic
-        if (this.target) {
+        // Basic attack cooldown
+        if (this.attackCooldown > 0) this.attackCooldown -= delta;
+
+        // Decay slows
+        if (this.slowTimer > 0) {
+            this.slowTimer -= delta;
+            if (this.slowTimer <= 0) this.slowMult = 1.0;
+        }
+
+        // Handle auto-attack target
+        if (this.attackTarget && (!this.attackTarget.stats || this.attackTarget.stats.dead)) {
+            this.attackTarget = null;
+        }
+
+        // Movement + attack-chase logic
+        if (this.attackTarget) {
+            const targetPos = this.getUnitWorldPosition(this.attackTarget);
+            const dist = this.mesh.position.distanceTo(targetPos);
+            const range = this.stats.attackRange || 10;
+            const holdBuffer = 0.6; // stay slightly inside max range
+            const desiredDist = Math.max(0.5, range - holdBuffer);
+
+            if (dist <= range) {
+                // In range: attack if ready
+                if (this.attackCooldown <= 0) {
+                    this.fireBasicProjectile(this.attackTarget);
+                    this.attackCooldown = 1 / (this.stats.attackSpeed || 1);
+                }
+                // Face target while holding position
+                const look = targetPos.clone(); look.y = this.mesh.position.y;
+                this.mesh.lookAt(look);
+
+                // If we are much closer than desired, step back slightly
+                if (dist < desiredDist - 0.3) {
+                    const away = this.mesh.position.clone().sub(targetPos).normalize();
+                    const backPoint = targetPos.clone().addScaledVector(away, desiredDist);
+                    this.moveTowards(backPoint, delta);
+                }
+            } else {
+                // Out of range: move to the closest point on the desired ring around the target
+                const away = this.mesh.position.clone().sub(targetPos);
+                const dir = away.lengthSq() > 0.0001 ? away.normalize() : new THREE.Vector3(1,0,0);
+                const approachPoint = targetPos.clone().addScaledVector(dir, desiredDist);
+                this.moveTowards(approachPoint, delta);
+            }
+        } else if (this.target) {
             const currentPos = this.mesh.position.clone();
             const direction = new THREE.Vector3().subVectors(this.target, currentPos);
             const distance = direction.length();
@@ -151,17 +204,67 @@ export class Champion {
         }
     }
 
+    moveTowards(targetPos, delta) {
+        const currentPos = this.mesh.position.clone();
+        const direction = new THREE.Vector3().subVectors(targetPos, currentPos);
+        const distance = direction.length();
+        if (distance < 0.5) return;
+        direction.normalize();
+        const lookTarget = this.mesh.position.clone().add(direction);
+        lookTarget.y = this.mesh.position.y;
+        this.mesh.lookAt(lookTarget);
+        const moveDistance = this.speed * (this.slowMult ?? 1.0) * delta;
+        const nextPos = currentPos.clone();
+        const nextPosX = nextPos.clone(); nextPosX.x += direction.x * moveDistance;
+        if (!this.checkCollision(nextPosX, this.game)) nextPos.x = nextPosX.x;
+        const nextPosZ = nextPos.clone(); nextPosZ.z += direction.z * moveDistance;
+        if (!this.checkCollision(nextPosZ, this.game)) nextPos.z = nextPosZ.z;
+        this.mesh.position.copy(nextPos);
+        this.updateCollider();
+        this.selectionRing.position.x = this.mesh.position.x;
+        this.selectionRing.position.z = this.mesh.position.z;
+    }
+
+    getUnitWorldPosition(unit) {
+        const v = new THREE.Vector3();
+        if (unit.group && unit.group.isObject3D) return unit.group.getWorldPosition(v);
+        if (unit.mesh && unit.mesh.isObject3D) return unit.mesh.getWorldPosition(v);
+        if (unit.position && unit.position.isVector3) return unit.position.clone();
+        return v.set(0, 0, 0);
+    }
+
+    setAttackTarget(unit) {
+        this.attackTarget = unit;
+        this.target = null; // cancel move
+        this.marker.visible = false;
+    }
+
+    clearAttackTarget() {
+        this.attackTarget = null;
+    }
+
+    fireBasicProjectile(target) {
+        const startPos = this.mesh.position.clone();
+        const to = this.getUnitWorldPosition(target).clone().sub(startPos).normalize();
+        const proj = new Projectile(this.scene, startPos, to, (this.stats.attackRange || 10) + 2, 45, 0xffff66, target);
+        proj.damage = this.stats.attackDamage || 10;
+        proj.damageType = 'physical';
+        proj.source = this;
+        this.game.addProjectile(proj);
+    }
+
     updateCollider() {
-        this.collider.setFromObject(this.mesh);
-        // Shrink slightly to avoid getting stuck on edges? Or keep strict.
-        // Box3.setFromObject includes the full mesh.
+        // Use a slightly shrunken collider to reduce snagging
+        const center = this.mesh.position.clone();
+        const size = new THREE.Vector3(1.6, 3.5, 1.6);
+        this.collider.setFromCenterAndSize(center, size);
     }
 
     checkCollision(nextPos, game) {
-        // Create a temp box at nextPos
-        const tempMesh = this.mesh.clone();
-        tempMesh.position.copy(nextPos);
-        const tempBox = new THREE.Box3().setFromObject(tempMesh);
+        // Temp shrunken box at nextPos
+        const tempBox = new THREE.Box3();
+        const size = new THREE.Vector3(1.6, 3.5, 1.6);
+        tempBox.setFromCenterAndSize(nextPos.clone(), size);
 
         // 1. Walls
         const walls = game.map.getWalls();
@@ -176,12 +279,8 @@ export class Champion {
             if (tempBox.intersectsBox(tower.collider)) return true;
         }
 
-        // 3. Minions (Enemy only)
-        for (const minion of game.minions) {
-            if (!minion.active || minion.stats.dead) continue;
-            if (minion.team === this.team) continue;
-            if (tempBox.intersectsBox(minion.collider)) return true;
-        }
+        // 3. Minions: allow passing through to prevent getting stuck in crowds
+        // (We may add a small push-out later, but no hard block.)
 
         return false;
     }

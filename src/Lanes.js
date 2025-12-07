@@ -8,20 +8,17 @@ export const LANES = ['top', 'mid', 'bot'];
 
 const BLUE_PATHS = {
   top: [
-    new THREE.Vector3(-155, 0, 165), // Spawn (Offset X)
-    new THREE.Vector3(-150, 0, 150), // Exit Base
+    new THREE.Vector3(-165, 0, 145), // Spawn (Top side of base)
     new THREE.Vector3(-165, 0, -165), // Top Left Corner
-    new THREE.Vector3(165, 0, -165)   // Red Base
+    new THREE.Vector3(165, 0, -165)   // Red Base (Top Right)
   ],
   mid: [
-    new THREE.Vector3(-160, 0, 160), // Spawn (Offset Diagonal)
-    new THREE.Vector3(-150, 0, 150), // Exit Base
+    new THREE.Vector3(-150, 0, 150), // Spawn (Diagonal)
     new THREE.Vector3(0, 0, 0),      // Center
     new THREE.Vector3(165, 0, -165)  // Red Base
   ],
   bot: [
-    new THREE.Vector3(-165, 0, 155), // Spawn (Offset Z)
-    new THREE.Vector3(-150, 0, 150), // Exit Base
+    new THREE.Vector3(-145, 0, 165), // Spawn (Right side of base)
     new THREE.Vector3(165, 0, 165),  // Bot Right Corner
     new THREE.Vector3(165, 0, -165)  // Red Base
   ]
@@ -29,20 +26,17 @@ const BLUE_PATHS = {
 
 const RED_PATHS = {
   top: [
-    new THREE.Vector3(155, 0, -165), // Spawn
-    new THREE.Vector3(150, 0, -150), // Exit Base
+    new THREE.Vector3(145, 0, -165), // Spawn (Left side of base)
     new THREE.Vector3(-165, 0, -165), // Top Left Corner
     new THREE.Vector3(-165, 0, 165)   // Blue Base
   ],
   mid: [
-    new THREE.Vector3(160, 0, -160), // Spawn
-    new THREE.Vector3(150, 0, -150), // Exit Base
+    new THREE.Vector3(150, 0, -150), // Spawn (Diagonal)
     new THREE.Vector3(0, 0, 0),      // Center
     new THREE.Vector3(-165, 0, 165)  // Blue Base
   ],
   bot: [
-    new THREE.Vector3(165, 0, -155), // Spawn
-    new THREE.Vector3(150, 0, -150), // Exit Base
+    new THREE.Vector3(165, 0, -145), // Spawn (Bot side of base)
     new THREE.Vector3(165, 0, 165),  // Bot Right Corner
     new THREE.Vector3(-165, 0, 165)  // Blue Base
   ]
