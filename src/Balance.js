@@ -2,9 +2,11 @@ import { createStats } from './Unit.js';
 
 export const Balance = {
   minions: {
-    firstWaveTime: 1,      // seconds until first wave
+    firstWaveTime: 65,      // seconds until first wave (1:05)
     waveInterval: 30,       // seconds between waves
     scalingInterval: 90,    // minion stat ramp interval (seconds)
+    extraMeleeInterval: 12 * 60, // add +1 melee every 12 minutes (prototype simplification)
+    extraMeleeMax: 2,       // cap extra melee to avoid runaway counts
   },
 
   minionTemplates: {
@@ -41,6 +43,18 @@ export const Balance = {
       attackSpeed: 0.7,
       moveSpeed: 5.5,
     },
+    // Not spawned yet (requires inhibitors), but keep template ready
+    super: {
+      baseHp: 1800,
+      hpPerInterval: 80,
+      baseAd: 90,
+      adPerInterval: 6,
+      baseArmor: 30,
+      armorPerInterval: 2.5,
+      attackRange: 6.5,
+      attackSpeed: 0.8,
+      moveSpeed: 5.75,
+    },
   },
 
   towerTemplates: {
@@ -60,12 +74,28 @@ export const Balance = {
     baseHp: 600,
     hpPerLevel: 90,
     baseMana: 300,
-    manaPerLevel: 50,
+    manaPerLevel: 40,
     baseAd: 60,
     adPerLevel: 3,
     baseArmor: 30,
     armorPerLevel: 4,
+    baseMr: 30,
+    mrPerLevel: 1.25,
+    baseAp: 0,
+    apPerLevel: 0,
+    baseManaRegen: 6,
+    manaRegenPerLevel: 0.5,
     baseMoveSpeed: 20,
+  },
+
+  xp: {
+    perMeleeMinion: 60,
+    perCasterMinion: 30,
+    perSiegeMinion: 90,
+    perTower: 250,
+    perNexus: 500,
+    killBase: 150,
+    assistBase: 100,
   },
 };
 
@@ -112,10 +142,19 @@ export function computeChampionStats(level) {
     1.0, // base attack speed
     c.baseArmor + c.armorPerLevel * (level - 1),
     c.baseMoveSpeed,
-    0
+    c.baseMr + c.mrPerLevel * (level - 1)
   );
-  // Add mana for champion without changing other units' stats shapes
+  // Champion-specific extensions
+  stats.abilityPower = c.baseAp + c.apPerLevel * (level - 1);
   stats.maxMana = c.baseMana + c.manaPerLevel * (level - 1);
   stats.mana = stats.maxMana;
+  stats.manaRegen = c.baseManaRegen + c.manaRegenPerLevel * (level - 1);
+  stats.level = level;
   return stats;
+}
+
+// Simple XP curve: floor(100 * n^1.5)
+export function xpForLevel(nextLevel) {
+  if (nextLevel <= 1) return 0;
+  return Math.floor(100 * Math.pow(nextLevel, 1.5));
 }

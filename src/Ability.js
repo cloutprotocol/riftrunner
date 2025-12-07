@@ -9,56 +9,92 @@ export class AbilityManager {
         this.abilities = {
             q: new QAbility(champion, scene),
             w: new WAbility(champion, scene),
-            e: new EAbility(champion, scene)
+            e: new EAbility(champion, scene),
+            r: new RAbility(champion, scene)
         };
     }
 
+    // Attempt to cast, checking cooldowns, mana, and unlock
     cast(key, mousePos) {
-        const ability = this.abilities[key];
-        if (ability && ability.isReady()) {
-            ability.activate(mousePos, this.cooldownMultiplier);
+        const a = this.abilities[key];
+        if (!a) return;
+        if (!a.isUnlocked(this.champion.stats?.level || this.champion.level || 1)) return;
+        if (!a.isReady()) return;
+        const cost = a.getManaCost();
+        if ((this.champion.stats?.mana ?? 0) < cost) {
+            // TODO: OOM feedback
+            return;
         }
+        // Pay cost and start cooldown scaled by multiplier
+        this.champion.stats.mana = Math.max(0, this.champion.stats.mana - cost);
+        a.startCooldown(this.cooldownMultiplier);
+        a.onActivate(mousePos);
     }
 
     update(delta) {
-        // Update cooldowns
-        for (const key in this.abilities) {
-            this.abilities[key].update(delta);
-        }
+        for (const key in this.abilities) this.abilities[key].update(delta);
     }
 
-    setCooldownMultiplier(multiplier) {
-        this.cooldownMultiplier = Math.max(0.1, multiplier);
-    }
+    setCooldownMultiplier(multiplier) { this.cooldownMultiplier = Math.max(0.1, multiplier); }
+    getCooldownMultiplier() { return this.cooldownMultiplier; }
 
-    getCooldownMultiplier() {
-        return this.cooldownMultiplier;
+    // Auto-allocate ranks following a simple schedule per level
+    onLevelUp(level) {
+        // R at 6/11/16; prioritise Q/W early; simple schedule
+        const plan = {
+            1: 'q', 2: 'w', 3: 'e', 4: 'q', 5: 'w', 6: 'r', 7: 'q', 8: 'w', 9: 'q',
+            10: 'w', 11: 'r', 12: 'w', 13: 'w', 14: 'e', 15: 'e', 16: 'r', 17: 'e', 18: 'e'
+        };
+        const key = plan[level];
+        if (!key) return;
+        const a = this.abilities[key];
+        if (a && a.canRankUp(level)) a.rankUp();
     }
 }
 
 class Ability {
-    constructor(champion, scene, cooldown, range, color) {
+    constructor(champion, scene, data) {
         this.champion = champion;
         this.scene = scene;
-        this.maxCooldown = cooldown;
+        this.id = data.id;
+        this.name = data.name || data.id.toUpperCase();
+        this.maxRank = data.maxRank;
+        this.currentRank = data.currentRank ?? 0; // starts locked until auto-alloc
+        this.unlockedLevel = data.unlockedLevel ?? 1;
+        this.manaCost = data.manaCost || [];
+        this.cooldown = data.cooldown || [];
+        this.baseDamage = data.baseDamage || [];
+        this.adRatio = data.adRatio || 0;
+        this.apRatio = data.apRatio || 0;
+        this.damageType = data.damageType || 'magic';
+        this.range = data.range || 10;
+        this.radius = data.radius || 0;
+        this.isSkillshot = !!data.isSkillshot;
+        this.projectileSpeed = data.projectileSpeed || 0;
+        this.castTime = data.castTime || 0;
+        this.color = data.color || 0xffffff;
         this.currentCooldown = 0;
-        this.range = range;
-        this.color = color;
     }
 
-    isReady() {
-        return this.currentCooldown <= 0;
-    }
+    isUnlocked(level) { return level >= this.unlockedLevel; }
+    rankIndex() { return Math.max(0, Math.min(this.currentRank, this.maxRank) - 1); }
+    getManaCost() { return this.manaCost[this.rankIndex()] || 0; }
+    getCooldown() { return this.cooldown[this.rankIndex()] || 0; }
+    canRankUp(level) { return this.currentRank < this.maxRank && level >= this.unlockedLevel; }
+    rankUp() { this.currentRank = Math.min(this.maxRank, this.currentRank + 1); }
+    isReady() { return this.currentCooldown <= 0; }
+    startCooldown(mult = 1.0) { this.currentCooldown = this.getCooldown() * mult; }
 
-    activate(mousePos, cooldownMultiplier = 1.0) {
-        this.currentCooldown = this.maxCooldown * cooldownMultiplier;
-        this.onActivate(mousePos);
+    computeDamage() {
+        const idx = this.rankIndex();
+        const base = this.baseDamage[idx] || 0;
+        const s = this.champion.stats || {};
+        const scaled = (this.adRatio * (s.attackDamage || 0)) + (this.apRatio * (s.abilityPower || 0));
+        return base + scaled;
     }
 
     update(delta) {
-        if (this.currentCooldown > 0) {
-            this.currentCooldown -= delta;
-        }
+        if (this.currentCooldown > 0) this.currentCooldown -= delta;
         this.onUpdate(delta);
     }
 
@@ -69,7 +105,14 @@ class Ability {
 // Q: Projectile
 class QAbility extends Ability {
     constructor(champion, scene) {
-        super(champion, scene, 2.0, 25, 0x00ffff); // 2s CD, 25 range, Cyan
+        super(champion, scene, {
+            id: 'q', name: 'Q', maxRank: 5, currentRank: 1, unlockedLevel: 1,
+            manaCost: [50, 55, 60, 65, 70],
+            cooldown: [7, 6.5, 6, 5.5, 5],
+            baseDamage: [70, 110, 150, 190, 230],
+            adRatio: 0.0, apRatio: 0.5, damageType: 'magic',
+            range: 25, projectileSpeed: 40, color: 0x00ffff, isSkillshot: true
+        });
         this.recoilTime = 0;
     }
 
@@ -88,23 +131,12 @@ class QAbility extends Ability {
             this.champion.mesh.position,
             direction,
             this.range,
-            40, // Speed
+            this.projectileSpeed,
             this.color
         );
-        // Need access to game instance. Champion has scene, but maybe we should pass game to ability manager?
-        // Or just access via global? No.
-        // Let's assume champion has reference to game? It doesn't yet.
-        // Let's add game reference to Champion or pass it down.
-        // Actually, let's just use a hack for now or fix architecture.
-        // Better: Pass game to AbilityManager constructor.
-        // But for now, let's see... Champion is created in Game.
-        // Let's add this.game = game to Champion?
-        // Wait, I can't easily change Champion constructor signature everywhere without checking.
-        // In Game.js: this.champion = new Champion(this.scene);
-        // I can change it to new Champion(this.scene, this);
-        // Let's do that.
-
-        // Assuming Champion has this.game:
+        projectile.damage = this.computeDamage();
+        projectile.damageType = this.damageType;
+        projectile.source = this.champion;
         this.champion.game.addProjectile(projectile);
 
         // Trigger Recoil Animation
@@ -133,11 +165,18 @@ class QAbility extends Ability {
 // W: Charging Ring
 class WAbility extends Ability {
     constructor(champion, scene) {
-        super(champion, scene, 5.0, 15, 0xff00ff); // 5s CD, 15 range, Magenta
+        super(champion, scene, {
+            id: 'w', name: 'W', maxRank: 5, currentRank: 1, unlockedLevel: 1,
+            manaCost: [60, 65, 70, 75, 80],
+            cooldown: [12, 11, 10, 9, 8],
+            baseDamage: [60, 90, 120, 150, 180],
+            apRatio: 0.6, damageType: 'magic', range: 15, radius: 4, color: 0xff00ff
+        });
         this.activeTime = 0;
+        this.center = new THREE.Vector3();
 
         // Visual Ring
-        const geo = new THREE.RingGeometry(14, 15, 32);
+        const geo = new THREE.RingGeometry(this.radius - 0.5, this.radius, 32);
         const mat = new THREE.MeshBasicMaterial({ color: this.color, side: THREE.DoubleSide, transparent: true, opacity: 0.0 });
         this.ringMesh = new THREE.Mesh(geo, mat);
         this.ringMesh.rotation.x = -Math.PI / 2;
@@ -146,29 +185,46 @@ class WAbility extends Ability {
     }
 
     onActivate(mousePos) {
-        this.activeTime = 1.0; // Charge for 1 second
+        this.activeTime = 0.6; // brief wind-up
+        this.center.copy(mousePos || this.champion.mesh.position);
         this.ringMesh.visible = true;
         this.ringMesh.material.opacity = 0.8;
+        this.ringMesh.position.copy(this.center);
         this.ringMesh.scale.set(0.1, 0.1, 0.1);
-
-        // Change Model Color
-        this.champion.mesh.material.color.setHex(0xff00ff);
     }
 
     onUpdate(delta) {
         if (this.activeTime > 0) {
             this.activeTime -= delta;
-
-            // Expand animation
-            const progress = 1.0 - this.activeTime; // 0 to 1
-            this.ringMesh.scale.set(progress, progress, progress);
-            this.ringMesh.position.copy(this.champion.mesh.position);
-            this.ringMesh.position.y = 0.1;
-
+            const progress = 1.0 - (this.activeTime / 0.6);
+            const s = Math.max(0.1, progress);
+            this.ringMesh.scale.set(s, s, s);
             if (this.activeTime <= 0) {
                 this.ringMesh.visible = false;
-                // Revert Color
-                this.champion.mesh.material.color.setHex(0xffff00);
+                // Apply AoE damage at center
+                const dmg = this.computeDamage();
+                const enemies = [];
+                const game = this.champion.game;
+                if (game) {
+                    // Enemy minions
+                    enemies.push(...game.minions.filter(m => m.team !== this.champion.team));
+                    // Enemy towers
+                    if (game.map?.towers) enemies.push(...game.map.towers.filter(t => t.team !== this.champion.team));
+                }
+                const radiusSq = this.radius * this.radius;
+                enemies.forEach(e => {
+                    const pos = e.mesh?.position || e.group?.position || e.position;
+                    if (!pos) return;
+                    if (pos.distanceToSquared(this.center) <= radiusSq) {
+                        if (e.takeDamage) {
+                            const dealt = e.takeDamage(dmg, 'magic');
+                            if (e.stats?.dead && this.champion?.game?.champion === this.champion) {
+                                const xp = e.xpValue || 0;
+                                if (xp > 0) this.champion.gainXp(xp);
+                            }
+                        }
+                    }
+                });
             }
         }
     }
@@ -177,20 +233,45 @@ class WAbility extends Ability {
 // E: Vanish + Speed Up
 class EAbility extends Ability {
     constructor(champion, scene) {
-        super(champion, scene, 10.0, 0, 0x0000ff); // 10s CD, Blue
+        super(champion, scene, {
+            id: 'e', name: 'E', maxRank: 5, currentRank: 1, unlockedLevel: 1,
+            manaCost: [40, 45, 50, 55, 60],
+            cooldown: [16, 15, 14, 13, 12],
+            baseDamage: [50, 80, 110, 140, 170],
+            adRatio: 0.4, damageType: 'physical', color: 0x0000ff
+        });
         this.duration = 3.0;
         this.timeLeft = 0;
-        this.originalOpacity = 1.0;
     }
 
     onActivate(mousePos) {
         this.timeLeft = this.duration;
         this.champion.speed *= 1.5; // 50% Speed boost
-
-        // Make transparent
+        // Visual transparency
         this.champion.mesh.material.transparent = true;
         this.champion.mesh.material.opacity = 0.3;
         this.champion.mesh.material.needsUpdate = true;
+
+        // Small AoE on cast around champion
+        const dmg = this.computeDamage();
+        const radiusSq = 3 * 3;
+        const enemies = [];
+        const game = this.champion.game;
+        if (game) {
+            enemies.push(...game.minions.filter(m => m.team !== this.champion.team));
+        }
+        enemies.forEach(e => {
+            const pos = e.mesh?.position || e.group?.position || e.position;
+            if (pos && pos.distanceToSquared(this.champion.mesh.position) <= radiusSq) {
+                if (e.takeDamage) {
+                    const dealt = e.takeDamage(dmg, 'physical');
+                    if (e.stats?.dead && this.champion?.game?.champion === this.champion) {
+                        const xp = e.xpValue || 0;
+                        if (xp > 0) this.champion.gainXp(xp);
+                    }
+                }
+            }
+        });
     }
 
     onUpdate(delta) {
@@ -204,5 +285,40 @@ class EAbility extends Ability {
                 this.champion.mesh.material.needsUpdate = true;
             }
         }
+    }
+}
+
+class RAbility extends Ability {
+    constructor(champion, scene) {
+        super(champion, scene, {
+            id: 'r', name: 'R', maxRank: 3, currentRank: 0, unlockedLevel: 6,
+            manaCost: [100, 125, 150],
+            cooldown: [100, 80, 60],
+            baseDamage: [200, 350, 500],
+            apRatio: 0.75, damageType: 'magic', range: 35, projectileSpeed: 30, color: 0xff5555, isSkillshot: true
+        });
+    }
+
+    onActivate(mousePos) {
+        if (this.currentRank <= 0) return; // locked
+        let direction;
+        if (mousePos) {
+            direction = new THREE.Vector3().subVectors(mousePos, this.champion.mesh.position);
+            direction.y = 0;
+        } else {
+            direction = new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion);
+        }
+        const projectile = new Projectile(
+            this.scene,
+            this.champion.mesh.position,
+            direction,
+            this.range,
+            this.projectileSpeed,
+            this.color
+        );
+        projectile.damage = this.computeDamage();
+        projectile.damageType = this.damageType;
+        projectile.source = this.champion;
+        this.champion.game.addProjectile(projectile);
     }
 }

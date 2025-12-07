@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createStats, applyDamage } from './Unit.js';
+import { Balance } from './Balance.js';
 import { HealthBar } from './HealthBar.js';
 
 export class Nexus {
@@ -15,6 +16,7 @@ export class Nexus {
         this.group = new THREE.Group();
         this.group.position.copy(position);
         this.scene.add(this.group);
+        this.xpValue = Balance.xp.perNexus;
 
         // Visuals
         const geometry = new THREE.BoxGeometry(8, 8, 8);
@@ -73,12 +75,13 @@ export class Nexus {
         this.healthBar.update(this.game.camera.instance);
     }
 
-    takeDamage(amount) {
-        applyDamage(this.stats, amount);
+    takeDamage(amount, type = 'physical') {
+        const dealt = applyDamage(this.stats, amount, type);
         if (this.stats.dead) {
             this.destroy();
             this.game.gameOver(this.team === 'blue' ? 'red' : 'blue');
         }
+        return dealt;
     }
 
     destroy() {

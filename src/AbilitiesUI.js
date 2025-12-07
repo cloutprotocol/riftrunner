@@ -37,6 +37,7 @@ export class AbilitiesUI {
         this.createSlot('Q', '#b3ff00ff');
         this.createSlot('W', '#ff00ff');
         this.createSlot('E', '#9900ffff');
+        this.createSlot('R', '#ffcc55');
 
         // Resources row (single line, side-by-side HP/Mana)
         this.resourcesRow = document.createElement('div');
@@ -161,11 +162,16 @@ export class AbilitiesUI {
         for (const key in abilities) {
             const ability = abilities[key];
             const slot = this.slots[key];
-            if (slot) {
-                const effectiveMax = ability.maxCooldown * mult;
-                const pct = Math.max(0, ability.currentCooldown / effectiveMax);
-                slot.overlay.style.height = `${pct * 100}%`;
-            }
+            if (!slot) continue;
+            const cd = ability.getCooldown ? ability.getCooldown() : ability.maxCooldown;
+            const effectiveMax = (cd || 0) * mult || 1;
+            const pct = Math.max(0, Math.min(1, (ability.currentCooldown || 0) / effectiveMax));
+            slot.overlay.style.height = `${pct * 100}%`;
+            const hasMana = (champion.stats?.mana ?? 0) >= (ability.getManaCost ? ability.getManaCost() : 0);
+            const unlocked = ability.isUnlocked ? ability.isUnlocked(champion.level) : true;
+            const ready = (ability.currentCooldown || 0) <= 0;
+            const dim = !unlocked || !hasMana || !ready;
+            slot.element.style.opacity = dim ? '0.6' : '1.0';
         }
 
         // HP

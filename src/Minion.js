@@ -4,10 +4,11 @@ import { HealthBar } from './HealthBar.js';
 import { Projectile } from './Projectile.js';
 
 export class Minion {
-    constructor(scene, team, path, stats = null) {
+    constructor(scene, team, path, stats = null, type = 'melee') {
         this.scene = scene;
         this.team = team;
         this.path = path;
+        this.type = type;
         this.stats = stats || createStats(300, 10, 5, 1.0, 0, 8);
 
         // Start at path[0], but target path[1] immediately
@@ -18,10 +19,23 @@ export class Minion {
         this.group.position.set(startPos.x, 1, startPos.z); // y=1 for height
         this.scene.add(this.group);
 
-        // Visuals
-        const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-        const color = team === 'blue' ? 0x0000ff : 0xff0000;
-        const material = new THREE.MeshStandardMaterial({ color: color });
+        // Visuals by type
+        const baseColor = team === 'blue' ? 0x3b6cff : 0xff3b3b;
+        let geometry;
+        let material;
+        if (this.type === 'melee') {
+            geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            material = new THREE.MeshStandardMaterial({ color: baseColor });
+        } else if (this.type === 'caster') {
+            geometry = new THREE.ConeGeometry(0.9, 1.6, 6);
+            material = new THREE.MeshStandardMaterial({ color: baseColor, emissive: baseColor, emissiveIntensity: 0.2 });
+        } else if (this.type === 'siege') {
+            geometry = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
+            material = new THREE.MeshStandardMaterial({ color: 0xffaa00, metalness: 0.6, roughness: 0.3 });
+        } else {
+            geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            material = new THREE.MeshStandardMaterial({ color: baseColor });
+        }
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
@@ -44,6 +58,11 @@ export class Minion {
         this.attackCooldown = 0;
         this.active = true;
 
+        // Champion aggro
+        this.aggroTarget = null; // champion reference
+        this.aggroTimer = 0; // seconds remaining
+        this.aggroRange = 20; // perception range
+
         // Stuck detection (XZ-plane)
         this._lastFlat = new THREE.Vector3(this.group.position.x, 0, this.group.position.z);
         this._stuckTime = 0;
@@ -59,8 +78,8 @@ export class Minion {
         if (this.attackCooldown > 0) this.attackCooldown -= delta;
 
         // 1. Target Acquisition
-        if (!this.target || this.target.stats.dead) {
-            this.target = this.findTarget(enemies);
+        if (!this.target || this.target.stats?.dead) {
+            this.target = this.findTarget(enemies, game);
         }
 
         // 2. Behavior
@@ -94,6 +113,14 @@ export class Minion {
             }
         }
 
+        // Aggro decay
+        if (this.aggroTimer > 0) {
+            this.aggroTimer -= delta;
+            if (this.aggroTimer <= 0) {
+                this.aggroTarget = null;
+            }
+        }
+
         // Stuck Resolver
         const nowFlat = new THREE.Vector3(this.group.position.x, 0, this.group.position.z);
         const moved = nowFlat.distanceTo(this._lastFlat);
@@ -117,9 +144,35 @@ export class Minion {
 
     moveTowards(targetPos, delta, game) {
         const currentPos = this.group.position.clone();
+
+        // 1. Seek Target
         const direction = new THREE.Vector3().subVectors(targetPos, currentPos);
         direction.y = 0;
         direction.normalize();
+
+        // 2. Separation (Avoid crowding friends)
+        const separation = new THREE.Vector3();
+        let count = 0;
+        if (game && game.minions) {
+            for (const other of game.minions) {
+                if (other === this || !other.active || other.stats.dead) continue;
+                if (other.team !== this.team) continue; // Only separate from friends
+
+                const dist = currentPos.distanceTo(other.group.position);
+                if (dist < 2.5) { // Separation radius
+                    const push = new THREE.Vector3().subVectors(currentPos, other.group.position);
+                    push.y = 0;
+                    push.normalize().divideScalar(Math.max(0.01, dist));
+                    separation.add(push);
+                    count++;
+                }
+            }
+        }
+
+        if (count > 0) {
+            separation.divideScalar(count).normalize();
+            direction.addScaledVector(separation, 0.5).normalize();
+        }
 
         const moveDist = this.stats.moveSpeed * delta;
         const nextPos = currentPos.clone();
@@ -141,21 +194,20 @@ export class Minion {
         this.group.position.copy(nextPos);
         this.updateCollider();
 
-        // Face target
+        // Face target (pure seek direction for lookAt looks better)
         const lookTarget = new THREE.Vector3(targetPos.x, this.group.position.y, targetPos.z);
         this.group.lookAt(lookTarget);
     }
 
     updateCollider() {
-        // Box3 from mesh (which is at 0,0,0 local) will be relative to world if we use setFromObject on group?
-        // setFromObject(this.group) works.
         this.collider.setFromObject(this.group);
     }
 
     checkCollision(nextPos, game) {
         // 1. Create temp box for next position
         const box = new THREE.Box3();
-        const size = new THREE.Vector3(1.5, 1.5, 1.5);
+        // Reduced size for physics to allow visual overlap/tighter formation
+        const size = new THREE.Vector3(1.0, 1.5, 1.0);
         const center = nextPos.clone();
         box.setFromCenterAndSize(center, size);
 
@@ -165,28 +217,24 @@ export class Minion {
             if (box.intersectsBox(wall)) return true;
         }
 
-        // 3. Check Towers (Team filtered)
+        // 3. Check Towers (Enemy only)
         for (const tower of game.map.towers) {
             if (tower.stats.dead) continue;
             if (tower.team === this.team) continue; // Pass through friendly towers
             if (box.intersectsBox(tower.collider)) return true;
         }
 
-        // 4. Check Champions (Team filtered)
-        // TODO: If we want to pass through friendly champions
+        // 4. Check Champions (Enemy only)
         if (game.champion && game.champion.mesh && !game.champion.stats.dead) {
-            if (game.champion.team !== this.team) { // Only collide if enemy
+            if (game.champion.team !== this.team) {
                 if (box.intersectsBox(game.champion.collider)) return true;
             }
         }
 
-        // 5. Check Other Minions (Team filtered)
-        // Optional: Avoid overlapping too much with allies? 
-        // User said "pass through my team players", implying full ghosting.
-        // So we only collide with enemy minions.
+        // 5. Check Other Minions (Enemy only)
         for (const minion of game.minions) {
             if (minion === this || !minion.active || minion.stats.dead) continue;
-            if (minion.team === this.team) continue; // Ghost allies
+            if (minion.team === this.team) continue;
             if (box.intersectsBox(minion.collider)) return true;
         }
 
@@ -199,22 +247,50 @@ export class Minion {
         return target.position;
     }
 
-    findTarget(enemies) {
-        let closest = null;
-        let minDist = Infinity;
+    findTarget(enemies, game) {
+        const here = this.group.position;
 
-        for (const enemy of enemies) {
-            if (enemy.stats.dead) continue;
-            const pos = this.getTargetPosition(enemy);
-            const dist = this.group.position.distanceTo(pos);
-            if (dist < 20) { // Aggro range
-                if (dist < minDist) {
-                    minDist = dist;
-                    closest = enemy;
-                }
+        // 1) Forced champion aggro if active and in range
+        if (this.aggroTarget && !this.aggroTarget.stats?.dead) {
+            const dist = here.distanceTo(this.getTargetPosition(this.aggroTarget));
+            if (dist <= this.aggroRange + 5) { // small grace
+                return this.aggroTarget;
+            } else {
+                this.aggroTarget = null;
             }
         }
-        return closest;
+
+        // 2) Default target: nearest enemy minion in aggro range
+        let closest = null;
+        let minDist = Infinity;
+        for (const enemy of enemies) {
+            if (enemy.constructor?.name !== 'Minion') continue;
+            if (enemy.stats.dead) continue;
+            const d = here.distanceTo(this.getTargetPosition(enemy));
+            if (d < this.aggroRange && d < minDist) {
+                minDist = d;
+                closest = enemy;
+            }
+        }
+        if (closest) return closest;
+
+        // 3) Otherwise, enemy structures (towers, nexus)
+        minDist = Infinity;
+        let closestStructure = null;
+        for (const enemy of enemies) {
+            const ctor = enemy.constructor?.name;
+            if (ctor !== 'Tower' && ctor !== 'Nexus') continue;
+            if (enemy.stats?.dead) continue;
+            const d = here.distanceTo(this.getTargetPosition(enemy));
+            if (d < this.aggroRange * 1.5 && d < minDist) {
+                minDist = d;
+                closestStructure = enemy;
+            }
+        }
+        if (closestStructure) return closestStructure;
+
+        // 4) Do NOT target champions by default
+        return null;
     }
 
     attack(target, game) {
@@ -229,8 +305,8 @@ export class Minion {
             startPos,
             direction,
             this.stats.attackRange + 2,
-            15,
-            this.team === 'blue' ? 0x00ffff : 0xff00ff,
+            this.type === 'siege' ? 12 : 15,
+            this.type === 'caster' ? (this.team === 'blue' ? 0x66ccff : 0xff66ff) : (this.team === 'blue' ? 0x00ffff : 0xff00ff),
             target
         );
         projectile.damage = this.stats.attackDamage;
@@ -240,11 +316,18 @@ export class Minion {
         }
     }
 
-    takeDamage(amount) {
-        applyDamage(this.stats, amount);
+    // Called to force aggro onto a champion for a short duration
+    setAggro(targetChampion, duration = 2.5) {
+        this.aggroTarget = targetChampion;
+        this.aggroTimer = Math.max(this.aggroTimer, duration);
+    }
+
+    takeDamage(amount, type = 'physical') {
+        const dealt = applyDamage(this.stats, amount, type);
         if (this.stats.dead) {
             this.destroy();
         }
+        return dealt;
     }
 
     destroy() {
@@ -253,3 +336,4 @@ export class Minion {
         // Dispose geometries/materials if needed, but simple remove is okay for now
     }
 }
+

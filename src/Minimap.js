@@ -219,11 +219,25 @@ export class Minimap {
                 if (minion.stats.dead) continue;
 
                 const mPos = this.worldToMap(minion.mesh.position.x, minion.mesh.position.z);
-                this.ctx.fillStyle = minion.team === 'blue' ? '#4444ff' : '#ff4444';
+                const isBlue = minion.team === 'blue';
+                const base = isBlue ? '#4444ff' : '#ff4444';
+                const caster = isBlue ? '#66ccff' : '#ff66ff';
+                const siege = '#ffaa00';
 
-                this.ctx.beginPath();
-                this.ctx.arc(mPos.x, mPos.y, 2, 0, Math.PI * 2);
-                this.ctx.fill();
+                if (minion.type === 'siege') {
+                    this.ctx.fillStyle = siege;
+                    this.ctx.fillRect(mPos.x - 2.5, mPos.y - 2.5, 5, 5);
+                } else if (minion.type === 'caster') {
+                    this.ctx.fillStyle = caster;
+                    this.ctx.beginPath();
+                    this.ctx.arc(mPos.x, mPos.y, 2, 0, Math.PI * 2);
+                    this.ctx.fill();
+                } else {
+                    this.ctx.fillStyle = base;
+                    this.ctx.beginPath();
+                    this.ctx.arc(mPos.x, mPos.y, 2, 0, Math.PI * 2);
+                    this.ctx.fill();
+                }
             }
         }
 

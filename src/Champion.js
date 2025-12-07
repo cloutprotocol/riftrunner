@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AbilityManager } from './Ability.js';
 import { createStats, applyDamage } from './Unit.js';
-import { computeChampionStats } from './Balance.js';
+import { computeChampionStats, xpForLevel } from './Balance.js';
 import { HealthBar } from './HealthBar.js';
 
 export class Champion {
@@ -9,6 +9,8 @@ export class Champion {
         this.scene = scene;
         this.game = game; // Store game reference
         this.level = 1;
+        this.currentXp = 0;
+        this.abilityPoints = 0;
         this.stats = computeChampionStats(this.level);
         this.speed = this.stats.moveSpeed; // units per second
         this.target = null;
@@ -21,7 +23,7 @@ export class Champion {
         const geometry = new THREE.BoxGeometry(2, 4, 2);
         const material = new THREE.MeshStandardMaterial({ color: 0xffff00 });
         this.mesh = new THREE.Mesh(geometry, material);
-        this.mesh.position.set(0, 2, 0); // Start at Mid Lane (Center) to avoid collision
+        this.mesh.position.set(-180, 2, 180); // Start at Blue Base
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
         this.scene.add(this.mesh);
@@ -80,6 +82,11 @@ export class Champion {
             return; // Skip movement/abilities/healthbar update
         }
 
+        // Mana regen
+        if (typeof this.stats.manaRegen === 'number') {
+            this.stats.mana = Math.min(this.stats.maxMana, this.stats.mana + this.stats.manaRegen * delta);
+        }
+
         // Update Health Bar first (even if not moving)
         this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
         this.healthBar.update(this.game.camera.instance);
@@ -127,9 +134,10 @@ export class Champion {
 
             // If we couldn't move at all (stuck), stop
             if (nextPos.equals(currentPos)) {
-                // Optional: check if we are really close to target?
-                // For now, if blocked on both axes, we stop.
-                // But maybe we just keep trying?
+                // Auto-Attack Logic (Basic)
+                // If we have a target (enemy unit), and we are in range, attack it.
+                // For now, let's just use the 'target' point as movement.
+                // Real AA needs a Unit target.
                 // If we are blocked, we might want to clear target if we are "close enough" or just stuck?
                 // Let's just update position. If it didn't change, effectively we stopped.
             }
@@ -178,19 +186,15 @@ export class Champion {
         return false;
     }
 
-    takeDamage(amount) {
+    takeDamage(amount, type = 'physical') {
         if (this.stats.dead) return;
 
-        const dealt = applyDamage(this.stats, amount);
-
-        // Floating damage number VFX over champion
-        if (this.game && this.game.vfx) {
-            this.game.vfx.createDamageNumber(this.mesh.position, dealt, { color: '#ff3b3b' });
-        }
+        const dealt = applyDamage(this.stats, amount, type);
 
         if (this.stats.dead) {
             this.die();
         }
+        return dealt;
     }
 
     die() {
@@ -212,6 +216,7 @@ export class Champion {
     respawn() {
         this.stats.dead = false;
         this.stats.hp = this.stats.maxHp;
+        this.stats.mana = this.stats.maxMana;
         this.mesh.visible = true;
         this.healthBar.setVisible(true);
         this.selectionRing.visible = true;
@@ -224,5 +229,29 @@ export class Champion {
 
         this.game.gui.hideDeathScreen();
         console.log("Champion respawned!");
+    }
+
+    gainXp(amount) {
+        this.currentXp = (this.currentXp || 0) + (amount || 0);
+        let nextLevel = (this.stats.level || this.level) + 1;
+        while (nextLevel <= 18 && this.currentXp >= xpForLevel(nextLevel)) {
+            this.levelUp();
+            nextLevel++;
+        }
+    }
+
+    levelUp() {
+        const oldHpPct = this.stats.hp / this.stats.maxHp;
+        const oldManaPct = (this.stats.mana || 0) / (this.stats.maxMana || 1);
+        this.level = Math.min(18, this.level + 1);
+        const newStats = computeChampionStats(this.level);
+        newStats.hp = Math.max(1, newStats.maxHp * oldHpPct);
+        newStats.mana = Math.max(0, newStats.maxMana * oldManaPct);
+        this.stats = newStats;
+        this.abilityPoints = (this.abilityPoints || 0) + 1;
+        // Auto allocate using manager plan (can replace with UI later)
+        this.abilityManager.onLevelUp(this.level);
+        // VFX: small sparkle on level up
+        if (this.game?.vfx) this.game.vfx.createExplosion(this.mesh.position.clone().add(new THREE.Vector3(0, 2, 0)), 0xffff00);
     }
 }

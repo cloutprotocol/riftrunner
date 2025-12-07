@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Projectile } from './Projectile.js';
 import { createStats, applyDamage } from './Unit.js';
-import { computeTowerStats } from './Balance.js';
+import { computeTowerStats, Balance } from './Balance.js';
 import { HealthBar } from './HealthBar.js';
 
 export class Tower {
@@ -22,6 +22,9 @@ export class Tower {
         this.scene.add(this.group);
 
         this.createVisuals();
+
+        // XP value awarded on kill (to champion source)
+        this.xpValue = Balance.xp.perTower;
 
         // Health Bar (hidden until hover)
         this.healthBar = new HealthBar(this.group, {
@@ -98,7 +101,8 @@ export class Tower {
             target = closestMinion;
         } else {
             // Check Champion
-            if (champion.team !== this.team && !champion.stats?.dead) { // Champion needs stats too!
+            // Ensure champion exists, is enemy, is alive, and is in range
+            if (champion && champion.mesh && champion.team !== this.team && !champion.stats?.dead) {
                 const dist = this.position.distanceTo(champion.mesh.position);
                 if (dist <= this.range) {
                     target = champion;
@@ -201,12 +205,13 @@ export class Tower {
         }
     }
 
-    takeDamage(amount) {
-        applyDamage(this.stats, amount);
+    takeDamage(amount, type = 'physical') {
+        const dealt = applyDamage(this.stats, amount, type);
         if (this.stats.dead) {
             // Destroy tower visual
             this.group.visible = false;
             // Disable collider?
         }
+        return dealt;
     }
 }

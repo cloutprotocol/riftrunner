@@ -19,6 +19,7 @@ export class Projectile {
         this.game = null; // Injected by Game.addProjectile
         this.damage = 0; // Set by source
         this.source = null;
+        this.damageType = 'physical';
 
         // Plasma Visuals
         const geometry = new THREE.SphereGeometry(0.3, 16, 16);
@@ -76,13 +77,33 @@ export class Projectile {
             if (dist < 1.5) { // Increased hit radius slightly
                 this.destroy();
 
-                // Apply Damage
+                // Apply Damage via target API if available, else direct
+                let dealt = 0;
                 if (this.target.takeDamage) {
-                    this.target.takeDamage(this.damage);
-                    console.log(`Hit! Target HP: ${this.target.stats ? this.target.stats.hp : '?'}`);
+                    dealt = this.target.takeDamage(this.damage, this.damageType);
                 } else if (this.target.stats) {
-                    applyDamage(this.target.stats, this.damage);
-                    console.log(`Hit! Target HP: ${this.target.stats.hp}`);
+                    dealt = applyDamage(this.target.stats, this.damage, this.damageType);
+                }
+                if (this.game && dealt > 0) {
+                    this.game.vfx.createDamageNumber(targetMesh.position, dealt, { color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b' });
+                }
+
+                // Minion aggro: if a champion damages an enemy champion,
+                // nearby enemy minions aggro onto the attacker briefly.
+                if (this.game && dealt > 0) {
+                    const isTargetChamp = this.target.constructor?.name === 'Champion';
+                    const isSourceChamp = this.source && this.source.constructor?.name === 'Champion';
+                    if (isTargetChamp && isSourceChamp) {
+                        const aggroRadius = 20;
+                        for (const m of this.game.minions) {
+                            if (!m.active || m.stats.dead) continue;
+                            if (m.team !== this.target.team) continue; // only minions allied to the damaged champion
+                            const d2 = m.group.position.distanceTo(this.source.mesh.position);
+                            if (d2 <= aggroRadius && m.setAggro) {
+                                m.setAggro(this.source, 2.5);
+                            }
+                        }
+                    }
                 }
 
                 // Visual feedback: Flash target red
@@ -100,6 +121,14 @@ export class Projectile {
                 if (this.game) {
                     this.game.vfx.createExplosion(this.position, this.color);
                     this.game.camera.shake(0.5, 0.2); // Intensity, Duration
+                }
+
+                // XP reward on kill if source is champion
+                if (this.target.stats && this.target.stats.dead && this.source && this.source === this.game?.champion) {
+                    const xp = this.target.xpValue || 0;
+                    if (xp > 0 && this.game?.champion?.gainXp) {
+                        this.game.champion.gainXp(xp);
+                    }
                 }
             }
         }

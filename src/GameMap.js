@@ -13,19 +13,20 @@ export class GameMap {
     }
 
     createMap() {
-        // Ground Plane (375x375)
-        const groundGeo = new THREE.PlaneGeometry(375, 375);
-        const groundMat = new THREE.MeshStandardMaterial({ color: 0x223322, roughness: 0.8 }); // Darker grass
+        // Ground Plane (375x375) - Floating Board Look
+        const groundGeo = new THREE.BoxGeometry(375, 375, 5); // Add thickness
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 }); // Deep black/grey
         this.ground = new THREE.Mesh(groundGeo, groundMat);
         this.ground.rotation.x = -Math.PI / 2;
+        this.ground.position.y = -2.5; // Top surface at 0
         this.ground.receiveShadow = true;
         this.scene.add(this.ground);
 
-        // Lane Material
-        const laneMat = new THREE.MeshStandardMaterial({ color: 0x556655 });
+        // Lane Material - High Contrast
+        const laneMat = new THREE.MeshStandardMaterial({ color: 0x445566, roughness: 0.5 }); // Slate blue-grey
 
         // Mid Lane (Diagonal)
-        const midGeo = new THREE.PlaneGeometry(525, 22); // Scaled width slightly
+        const midGeo = new THREE.PlaneGeometry(525, 22);
         const midLane = new THREE.Mesh(midGeo, laneMat);
         midLane.rotation.x = -Math.PI / 2;
         midLane.rotation.z = -Math.PI / 4;
@@ -69,7 +70,7 @@ export class GameMap {
 
         // River (Diagonal crossing Mid)
         const riverGeo = new THREE.PlaneGeometry(600, 30);
-        const riverMat = new THREE.MeshStandardMaterial({ color: 0x224466 });
+        const riverMat = new THREE.MeshStandardMaterial({ color: 0x113355, roughness: 0.2 }); // Deep water blue
         const river = new THREE.Mesh(riverGeo, riverMat);
         river.rotation.x = -Math.PI / 2;
         river.rotation.z = Math.PI / 4;
@@ -78,7 +79,7 @@ export class GameMap {
         this.scene.add(river);
 
         // Jungle Walls (Obstacles)
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0x112211 });
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x151515 }); // Dark walls
 
         // Helper to create jungle blocks
         const createJungleBlock = (x, z, w, d) => {
@@ -97,11 +98,11 @@ export class GameMap {
         // Quadrant 4 (Bot-Right Jungle)
         createJungleBlock(75, 75, 90, 90);
 
-        // Outer Boundaries
-        this.createObstacle(new THREE.BoxGeometry(390, 20, 10), 0, 10, -195, wallMat); // Top
-        this.createObstacle(new THREE.BoxGeometry(390, 20, 10), 0, 10, 195, wallMat); // Bottom
-        this.createObstacle(new THREE.BoxGeometry(10, 20, 390), -195, 10, 0, wallMat); // Left
-        this.createObstacle(new THREE.BoxGeometry(10, 20, 390), 195, 10, 0, wallMat); // Right
+        // Outer Boundaries - Lowered
+        this.createObstacle(new THREE.BoxGeometry(390, 4, 10), 0, 2, -195, wallMat); // Top
+        this.createObstacle(new THREE.BoxGeometry(390, 4, 10), 0, 2, 195, wallMat); // Bottom
+        this.createObstacle(new THREE.BoxGeometry(10, 4, 390), -195, 2, 0, wallMat); // Left
+        this.createObstacle(new THREE.BoxGeometry(10, 4, 390), 195, 2, 0, wallMat); // Right
 
         // Bases (Platforms)
         const baseGeo = new THREE.BoxGeometry(45, 0.2, 45);
@@ -155,8 +156,8 @@ export class GameMap {
         this.createTower(75, 165, 'blue');  // Outer
 
         // Nexus Towers
-        this.createTower(-150, 150, 'blue');
-        this.createTower(-142, 158, 'blue');
+        this.createTower(-140, 160, 'blue');
+        this.createTower(-160, 140, 'blue');
 
         // Red Team (Top Right)
         // Mid Lane
@@ -175,8 +176,8 @@ export class GameMap {
         this.createTower(165, 75, 'red');  // Outer
 
         // Nexus Towers
-        this.createTower(150, -150, 'red');
-        this.createTower(142, -158, 'red');
+        this.createTower(140, -160, 'red');
+        this.createTower(160, -140, 'red');
     }
 
     createTower(x, z, team) {

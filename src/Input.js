@@ -23,7 +23,7 @@ export class Input {
             this.game.waveManager.spawnWave(this.game.gameTime);
             return;
         }
-        if (['q', 'w', 'e'].includes(key)) {
+        if (['q', 'w', 'e', 'r'].includes(key)) {
             // For Q (projectile), we might want to cast towards mouse position.
             // We need to raycast current mouse pos to ground to get world point.
             this.raycaster.setFromCamera(this.mouse, this.camera);

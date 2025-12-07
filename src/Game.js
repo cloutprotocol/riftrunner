@@ -16,8 +16,8 @@ export class Game {
 
         // Scene Setup
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x111111); // Darker background for plasma
-        this.scene.fog = new THREE.FogExp2(0x111111, 0.002);
+        this.scene.background = new THREE.Color(0x000000); // Space black
+        // this.scene.fog = new THREE.FogExp2(0x111111, 0.002); // No fog in space
 
         // Renderer Setup
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -27,12 +27,15 @@ export class Game {
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.container.appendChild(this.renderer.domElement);
 
+        // Starfield
+        this.createStarfield();
+
         // Lighting
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4); // Lower ambient for contrast
         hemiLight.position.set(0, 200, 0);
         this.scene.add(hemiLight);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2); // Brighter sun
         dirLight.position.set(50, 100, 50);
         dirLight.castShadow = true;
         dirLight.shadow.mapSize.width = 2048;
@@ -114,6 +117,19 @@ export class Game {
     registerHoverable(unit, object3D) {
         this.hoverObjects.push(object3D);
         this.hoverUnits.set(object3D.uuid, unit);
+    }
+
+    // Draw minion aggro from team 'defenderTeam' onto attackerChampion for a short duration
+    drawMinionAggroOnChampion(attackerChampion, defenderTeam, duration = 2.5, radius = 20) {
+        if (!attackerChampion || !defenderTeam) return;
+        for (const m of this.minions) {
+            if (!m.active || m.stats.dead) continue;
+            if (m.team !== defenderTeam) continue;
+            const dist = m.group.position.distanceTo(attackerChampion.mesh.position);
+            if (dist <= radius && m.setAggro) {
+                m.setAggro(attackerChampion, duration);
+            }
+        }
     }
 
     setHoveredUnit(unit) {
@@ -231,5 +247,27 @@ export class Game {
         this.container.appendChild(div);
 
         this.renderer.setAnimationLoop(null); // Stop loop
+    }
+    createStarfield() {
+        const starsGeometry = new THREE.BufferGeometry();
+        const starsCount = 2000;
+        const posArray = new Float32Array(starsCount * 3);
+
+        for (let i = 0; i < starsCount * 3; i++) {
+            // Spread stars far out
+            posArray[i] = (Math.random() - 0.5) * 1000;
+        }
+
+        starsGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const starsMaterial = new THREE.PointsMaterial({
+            size: 1.5,
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.8,
+            sizeAttenuation: true
+        });
+
+        const starMesh = new THREE.Points(starsGeometry, starsMaterial);
+        this.scene.add(starMesh);
     }
 }
