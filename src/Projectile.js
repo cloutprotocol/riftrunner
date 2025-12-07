@@ -11,16 +11,34 @@ export class Projectile {
         this.color = color;
         this.target = target; // Object3D to follow
         this.active = true;
+        this.game = null; // Injected by Game.addProjectile
 
-        const geometry = new THREE.SphereGeometry(0.2, 8, 8);
-        const material = new THREE.MeshBasicMaterial({ color: color });
+        // Plasma Visuals
+        const geometry = new THREE.SphereGeometry(0.3, 16, 16);
+        const material = new THREE.MeshStandardMaterial({
+            color: color,
+            emissive: color,
+            emissiveIntensity: 2.0,
+            roughness: 0.1,
+            metalness: 0.5
+        });
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.position.copy(this.position);
+
+        // Light
+        this.light = new THREE.PointLight(color, 2, 10);
+        this.mesh.add(this.light);
+
         this.scene.add(this.mesh);
     }
 
     update(delta) {
         if (!this.active) return;
+
+        // Trail Effect
+        if (this.game && this.game.vfx) {
+            this.game.vfx.createTrail(this.mesh, this.color);
+        }
 
         if (this.target) {
             // Homing Logic
@@ -57,6 +75,12 @@ export class Projectile {
                         }
                     }, 100);
                 }
+
+                // Camera Shake & Explosion
+                if (this.game) {
+                    this.game.vfx.createExplosion(this.position, this.color);
+                    this.game.camera.shake(0.5, 0.2); // Intensity, Duration
+                }
             }
         }
     }
@@ -66,5 +90,6 @@ export class Projectile {
         this.scene.remove(this.mesh);
         this.mesh.geometry.dispose();
         this.mesh.material.dispose();
+        // Light is child, auto removed
     }
 }

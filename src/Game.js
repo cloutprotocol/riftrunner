@@ -1,19 +1,21 @@
 import * as THREE from 'three';
-import { Map } from './Map.js';
-import { Champion } from './Champion.js';
-import { Camera } from './Camera.js';
-import { Input } from './Input.js';
 import { GUI } from './GUI.js';
 import { Minimap } from './Minimap.js';
 import { AbilitiesUI } from './AbilitiesUI.js';
+import { Champion } from './Champion.js';
+import { Map } from './Map.js';
+import { Camera } from './Camera.js';
+import { Input } from './Input.js';
+import { VFXManager } from './VFXManager.js';
 
 export class Game {
     constructor() {
-        this.container = document.getElementById('app');
+        this.container = document.getElementById('game-container');
 
         // Scene Setup
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x222222);
+        this.scene.background = new THREE.Color(0x111111); // Darker background for plasma
+        this.scene.fog = new THREE.FogExp2(0x111111, 0.002);
 
         // Renderer Setup
         this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -47,6 +49,9 @@ export class Game {
         this.camera = new Camera(this.champion.mesh);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map);
 
+        // VFX
+        this.vfx = new VFXManager(this.scene);
+
         // GUI
         this.gui = new GUI(this);
         this.minimap = new Minimap(this);
@@ -79,6 +84,8 @@ export class Game {
 
     addProjectile(projectile) {
         this.projectiles.push(projectile);
+        // Inject game reference to projectile for VFX access
+        projectile.game = this;
     }
 
     start() {
@@ -101,6 +108,7 @@ export class Game {
         this.champion.update(delta, this.map.getObstacles());
         this.camera.update();
         this.gui.update();
+        this.vfx.update(delta);
 
         // Update Towers
         if (this.map.towers) {

@@ -5,14 +5,22 @@ export class Camera {
         this.targetMesh = targetMesh;
 
         // Zoom settings
-        this.minZoom = 1.0;
+        this.minZoom = 0.5;
         this.maxZoom = 2.0;
         this.currentZoom = 1.0;
         this.targetZoom = 1.0;
 
-        // Base offset (closest zoom)
+        // Shake settings
+        this.shakeDuration = 0;
+        this.shakeIntensity = 0;
+
+        // Base offset
         this.baseOffset = new THREE.Vector3(-30, 40, -30);
         this.offset = this.baseOffset.clone();
+
+        // Follow/Free state
+        this.follow = true; // follow targetMesh by default
+        this.freeTarget = null; // world-space point when not following
 
         this.instance = new THREE.PerspectiveCamera(
             60,
@@ -20,6 +28,8 @@ export class Camera {
             0.1,
             1000
         );
+
+        this.smoothSpeed = 0.1;
 
         // Event Listener for Zoom
         window.addEventListener('wheel', (e) => this.onScroll(e));
@@ -64,25 +74,60 @@ export class Camera {
         }
     }
 
+    isFollowing() {
+        return this.follow;
+    }
+
+    followTarget() {
+        this.follow = true;
+        this.freeTarget = null;
+    }
+
+    setFreeTarget(point) {
+        this.follow = false;
+        this.freeTarget = point.clone();
+    }
+
+    getFocusPoint() {
+        if (!this.follow && this.freeTarget) return this.freeTarget.clone();
+        if (this.targetMesh) return this.targetMesh.position.clone();
+        return new THREE.Vector3(0, 0, 0);
+    }
+
+    shake(intensity, duration) {
+        this.shakeIntensity = intensity;
+        this.shakeDuration = duration;
+    }
+
     update(force = false) {
-        if (this.targetMesh) {
+        const focus = this.getFocusPoint();
+        if (focus) {
             // Smooth Zoom
             this.currentZoom += (this.targetZoom - this.currentZoom) * 0.1;
 
             // Calculate offset based on zoom
             this.offset.copy(this.baseOffset).multiplyScalar(this.currentZoom);
 
-            const targetPos = this.targetMesh.position.clone();
+            const targetPos = focus;
             const desiredPos = targetPos.clone().add(this.offset);
 
             if (force) {
                 this.instance.position.copy(desiredPos);
             } else {
                 // Smooth Follow
-                this.instance.position.lerp(desiredPos, 0.1);
+                this.instance.position.lerp(desiredPos, this.smoothSpeed);
             }
 
             this.instance.lookAt(targetPos);
+
+            // Apply Shake
+            if (this.shakeDuration > 0) {
+                const shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+                const shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+                const shakeZ = (Math.random() - 0.5) * this.shakeIntensity;
+                this.instance.position.add(new THREE.Vector3(shakeX, shakeY, shakeZ));
+                this.shakeDuration -= 0.016; // Approx delta
+            }
         }
     }
 }

@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export class Minimap {
     constructor(game) {
         this.game = game;
@@ -20,6 +22,19 @@ export class Minimap {
         this.element.appendChild(this.canvas);
         this.ctx = this.canvas.getContext('2d');
 
+        // Interaction state
+        this.isPointerDown = false;
+        this.isDragging = false;
+        this.dragThreshold = 4; // px
+        this.startPos = { x: 0, y: 0 };
+        this.pointerId = null;
+        this.canvas.style.touchAction = 'none';
+        this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+        this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
+        this.canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
+        this.canvas.addEventListener('pointerleave', (e) => this.onPointerUp(e));
+        this.canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
+
         // Cache static map data
         this.staticMapDrawn = false;
         this.offscreenCanvas = document.createElement('canvas');
@@ -34,6 +49,71 @@ export class Minimap {
         const mapX = (x + 100) / 200 * this.size;
         const mapY = (z + 100) / 200 * this.size;
         return { x: mapX, y: mapY };
+    }
+
+    mapToWorld(mx, my) {
+        // Inverse of worldToMap
+        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+        const x = clamp(mx, 0, this.size);
+        const y = clamp(my, 0, this.size);
+        const worldX = (x / this.size) * 200 - 100;
+        const worldZ = (y / this.size) * 200 - 100;
+        return new THREE.Vector3(worldX, 0, worldZ);
+    }
+
+    getLocalCoords(event) {
+        const rect = this.canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        return { x, y };
+    }
+
+    onPointerDown(e) {
+        if (e.button !== 0) return; // Left only for MVP
+        e.preventDefault();
+        e.stopPropagation();
+        this.isPointerDown = true;
+        this.isDragging = false;
+        this.pointerId = e.pointerId;
+        this.canvas.setPointerCapture(this.pointerId);
+        const { x, y } = this.getLocalCoords(e);
+        this.startPos = { x, y };
+    }
+
+    onPointerMove(e) {
+        if (!this.isPointerDown || e.pointerId !== this.pointerId) return;
+        const { x, y } = this.getLocalCoords(e);
+        const dx = x - this.startPos.x;
+        const dy = y - this.startPos.y;
+        if (!this.isDragging && Math.hypot(dx, dy) > this.dragThreshold) {
+            this.isDragging = true;
+        }
+        if (this.isDragging) {
+            // Pan camera to current pointer world position
+            const world = this.mapToWorld(x, y);
+            this.game.camera.setFreeTarget(world);
+        }
+    }
+
+    onPointerUp(e) {
+        if (e.pointerId !== this.pointerId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const wasDragging = this.isDragging;
+        this.isPointerDown = false;
+        this.isDragging = false;
+        try { this.canvas.releasePointerCapture(this.pointerId); } catch {}
+        this.pointerId = null;
+
+        const { x, y } = this.getLocalCoords(e);
+        const world = this.mapToWorld(x, y);
+
+        if (!wasDragging) {
+            // Click: move champion
+            this.game.champion.setTarget(world);
+        }
+        // After drag or click, re-follow champion
+        this.game.camera.followTarget();
     }
 
     drawStaticMap() {
@@ -130,6 +210,13 @@ export class Minimap {
         }
 
         // Draw Camera Viewport (Optional)
-        // Could project camera frustum, but simple rect is enough for now
+        // Simple focus marker for camera look-at point
+        const focus = this.game.camera.getFocusPoint();
+        if (focus) {
+            const f = this.worldToMap(focus.x, focus.z);
+            this.ctx.strokeStyle = '#ffffff';
+            this.ctx.lineWidth = 1;
+            this.ctx.strokeRect(f.x - 6, f.y - 6, 12, 12);
+        }
     }
 }

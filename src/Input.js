@@ -30,6 +30,12 @@ export class Input {
     }
 
     onPointerDown(event) {
+        // Ignore clicks on GUI overlay (e.g., minimap, abilities)
+        const gui = document.getElementById('gui-layer');
+        if (gui && gui.contains(event.target)) {
+            return;
+        }
+
         // Calculate mouse position in normalized device coordinates
         // (-1 to +1) for both components
         this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
