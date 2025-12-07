@@ -1,144 +1,91 @@
 import * as THREE from 'three';
 import { Minion } from './Minion.js';
 import { Balance, computeMinionStats } from './Balance.js';
+import { LANES, getLanePath } from './Lanes.js';
 
 export class WaveManager {
     constructor(game) {
         this.game = game;
         this.spawnTimer = 0;
-        this.waveIndex = 0;
-        this.nextWaveTime = Balance.minions.firstWaveTime;
-
-        // Define Paths
-        // Blue Base: (-90, 0, 90)
-        // Red Base: (90, 0, -90)
-
-        // Blue Paths
-        this.bluePaths = {
-            top: [
-                new THREE.Vector3(-90, 0, 90),
-                new THREE.Vector3(-90, 0, -90), // Top Corner
-                new THREE.Vector3(90, 0, -90)
-            ],
-            mid: [
-                new THREE.Vector3(-90, 0, 90),
-                new THREE.Vector3(0, 0, 0),     // Center
-                new THREE.Vector3(90, 0, -90)
-            ],
-            bot: [
-                new THREE.Vector3(-90, 0, 90),
-                new THREE.Vector3(90, 0, 90),   // Bot Corner
-                new THREE.Vector3(90, 0, -90)
-            ]
-        };
-
-        // Red Paths (Reverse of Blue, essentially)
-        this.redPaths = {
-            top: [
-                new THREE.Vector3(90, 0, -90),
-                new THREE.Vector3(-90, 0, -90), // Top Corner
-                new THREE.Vector3(-90, 0, 90)
-            ],
-            mid: [
-                new THREE.Vector3(90, 0, -90),
-                new THREE.Vector3(0, 0, 0),     // Center
-                new THREE.Vector3(-90, 0, 90)
-            ],
-            bot: [
-                new THREE.Vector3(90, 0, -90),
-                new THREE.Vector3(90, 0, 90),   // Bot Corner
-                new THREE.Vector3(-90, 0, 90)
-            ]
-        };
+        this.waveIndex = 0; // Will increment to 1 on first spawn
+        this.dev = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) || false;
+        this.nextWaveTime = this.dev ? 2 : Balance.minions.firstWaveTime;
 
         this.createPathVisuals();
     }
 
     createPathVisuals() {
-        const material = new THREE.LineBasicMaterial({ color: 0xffff00, transparent: true, opacity: 0.3 });
-
-        // Helper to draw a path
+        const material = new THREE.LineBasicMaterial({ color: 0xffff00, transparent: true, opacity: 0.25 });
         const drawPath = (points) => {
             const geometry = new THREE.BufferGeometry().setFromPoints(points);
             const line = new THREE.Line(geometry, material);
-            // Lift slightly to avoid z-fighting
             line.position.y = 0.5;
             this.game.scene.add(line);
         };
-
-        drawPath(this.bluePaths.top);
-        drawPath(this.bluePaths.mid);
-        drawPath(this.bluePaths.bot);
+        for (const lane of LANES) {
+            drawPath(getLanePath('blue', lane));
+            // Red paths overlap mostly, but good to visualize if needed
+            // drawPath(getLanePath('red', lane)); 
+        }
     }
 
     update(delta, gameTimeSeconds) {
-        // Wave timing based on global game time
         if (gameTimeSeconds >= this.nextWaveTime) {
+            console.log('Triggering Wave Spawn!');
             this.spawnWave(gameTimeSeconds);
             this.waveIndex++;
-            this.nextWaveTime += Balance.minions.waveInterval;
+            this.nextWaveTime += this.dev ? 15 : Balance.minions.waveInterval;
+            console.log('Next wave at:', this.nextWaveTime);
         }
     }
 
     spawnWave(gameTimeSeconds) {
-        console.log("Spawning Wave!", this.waveIndex);
+        // waveIndex is 0 initially, becomes 1 on first spawn call
+        // So wave 1 is index 0 here? No, we increment after spawn in update.
+        // Let's treat current this.waveIndex as the one being spawned? 
+        // In update: spawnWave -> waveIndex++. So first wave is index 0?
+        // PRD says "Wave index starts at 1 for the first spawned wave".
+        // Let's adjust: update increments AFTER spawn. So first wave is 0?
+        // Let's fix update loop to increment BEFORE or pass index.
+        // Actually, let's just use waveIndex + 1 as the "Game Wave Number".
 
-        const lanes = ['top', 'mid', 'bot'];
+        const waveNumber = this.waveIndex + 1;
+        console.log('Spawning Wave!', waveNumber);
 
-        const isSiegeWave = (this.waveIndex % 3 === 0);
+        const lanes = LANES;
+        // Cannon wave every 3rd wave (3, 6, 9...)
+        const isSiegeWave = (waveNumber % 3 === 0);
 
-        lanes.forEach(lane => {
-            // Spawn Blue Minions: 3 melee, 3 caster
-            for (let i = 0; i < 3; i++) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('melee', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, i * 500);
-            }
-            for (let i = 0; i < 3; i++) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('caster', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, 1500 + i * 500);
-            }
+        lanes.forEach((lane) => {
+            // Blue spawns
+            this.spawnMinionGroup('blue', lane, 'melee', 3, 0, gameTimeSeconds);
+            this.spawnMinionGroup('blue', lane, 'caster', 3, 1500, gameTimeSeconds);
             if (isSiegeWave) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('siege', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'blue', this.bluePaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, 3200);
+                this.spawnMinionGroup('blue', lane, 'siege', 1, 3200, gameTimeSeconds);
             }
 
-            // Spawn Red Minions: mirrored
-            for (let i = 0; i < 3; i++) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('melee', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, i * 500);
-            }
-            for (let i = 0; i < 3; i++) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('caster', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, 1500 + i * 500);
-            }
+            // Red spawns
+            this.spawnMinionGroup('red', lane, 'melee', 3, 0, gameTimeSeconds);
+            this.spawnMinionGroup('red', lane, 'caster', 3, 1500, gameTimeSeconds);
             if (isSiegeWave) {
-                setTimeout(() => {
-                    const stats = computeMinionStats('siege', gameTimeSeconds);
-                    const minion = new Minion(this.game.scene, 'red', this.redPaths[lane], stats);
-                    this.game.minions.push(minion);
-                    this.game.registerHoverable(minion, minion.mesh);
-                }, 3200);
+                this.spawnMinionGroup('red', lane, 'siege', 1, 3200, gameTimeSeconds);
             }
         });
+    }
+
+    spawnMinionGroup(team, lane, type, count, delayStart, gameTime) {
+        for (let i = 0; i < count; i++) {
+            setTimeout(() => {
+                const stats = computeMinionStats(type, gameTime);
+                const path = getLanePath(team, lane);
+                const m = new Minion(this.game.scene, team, path, stats);
+                this.game.minions.push(m);
+                this.game.registerHoverable(m, m.mesh);
+
+                // Slight random offset to avoid perfect stacking
+                m.mesh.position.x += (Math.random() - 0.5) * 1.5;
+                m.mesh.position.z += (Math.random() - 0.5) * 1.5;
+            }, delayStart + i * 600); // 600ms spacing
+        }
     }
 }

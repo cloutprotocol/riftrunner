@@ -18,7 +18,17 @@ export class GUI {
 
     addComponent(component) {
         this.components.push(component);
-        this.container.appendChild(component.element);
+        // Shop has overlay and baseIndicator
+        if (component.overlay) {
+            this.container.appendChild(component.overlay);
+        }
+        if (component.baseIndicator) {
+            this.container.appendChild(component.baseIndicator);
+        }
+        // Other components have element
+        if (component.element && !component.overlay) {
+            this.container.appendChild(component.element);
+        }
     }
 
     createDeathScreen() {

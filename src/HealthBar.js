@@ -9,59 +9,98 @@ void main() {
 `;
 
 const fragmentShader = `
+precision mediump float;
+
 varying vec2 vUv;
-uniform float uHealth; // 0.0 to 1.0
-uniform float uMaxHp;
-uniform vec3 uColor;
+
+uniform float uHealth;          // 0.0 to 1.0
+uniform float uMaxHp;           // absolute max HP
+uniform float uShieldHp;        // absolute shield HP (can be 0)
+uniform float uIncomingDamage;  // absolute incoming damage (preview)
+uniform vec3 uColor;            // team tint (ally/enemy)
 uniform vec3 uBgColor;
 uniform vec3 uBorderColor;
 
 void main() {
-    // Border thickness (in UV space, approx)
-    float border = 0.05; 
-    
-    // Check border
-    if (vUv.x < border || vUv.x > 1.0 - border || vUv.y < border || vUv.y > 1.0 - border) {
+    float border = 0.05;
+
+    // Border
+    if (vUv.x < border || vUv.x > 1.0 - border ||
+        vUv.y < border || vUv.y > 1.0 - border) {
         gl_FragColor = vec4(uBorderColor, 1.0);
         return;
     }
 
-    // Inner bar UV
+    // Inner bar UV (0..1)
     vec2 innerUv = (vUv - border) / (1.0 - 2.0 * border);
-    
-    if (innerUv.x > uHealth) {
-        gl_FragColor = vec4(uBgColor, 1.0); // Empty part
-    } else {
-        gl_FragColor = vec4(uColor, 1.0); // Filled part
-        
-        // Segments
-        // 1 segment per 100 HP
-        // Total width represents uMaxHp
-        // Pixel position x corresponds to hp value: x * uMaxHp
-        
-        float hpPos = innerUv.x * uMaxHp;
-        
-        // Check for 1000 HP lines (Thick)
-        // We want a line if hpPos is close to a multiple of 1000
-        // Use modulus
-        
-        float seg1000 = mod(hpPos, 1000.0);
-        float seg100 = mod(hpPos, 100.0);
-        
-        // Line width in HP units. If bar is 2000 HP, 1% is 20 HP.
-        // We want constant pixel width lines, but in shader we work in UV or HP units.
-        // Let's approximate.
-        
-        float lineWidth = uMaxHp * 0.005; // Dynamic width based on total HP to keep it visible?
-        // Actually, for very high HP, lines get squeezed.
-        // Let's try fixed threshold in UV space? No, must be in HP space.
-        
-        if (seg1000 < lineWidth * 2.0 && hpPos > 10.0) { // Thick line
-            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        } else if (seg100 < lineWidth && hpPos > 10.0) { // Thin line
-            gl_FragColor = vec4(0.0, 0.0, 0.0, 0.5); // Semi-transparent black
+
+    // Start with background
+    vec4 color = vec4(uBgColor, 1.0);
+
+    // Clamp health percent
+    float p = clamp(uHealth, 0.0, 1.0);
+
+    // --- Base HP-color gradient (green -> yellow -> red) ---
+    if (innerUv.x <= p) {
+        vec3 green  = vec3(0.0, 1.0, 0.0);
+        vec3 yellow = vec3(1.0, 1.0, 0.0);
+        vec3 red    = vec3(1.0, 0.0, 0.0);
+
+        vec3 hpColor;
+        if (p > 0.5) {
+            float t = (p - 0.5) / 0.5; // 0..1
+            hpColor = mix(yellow, green, t);
+        } else {
+            float t = p / 0.5; // 0..1
+            hpColor = mix(red, yellow, t);
+        }
+        // Optional team tint to keep ally/enemy feel
+        vec3 barColor = mix(hpColor, uColor, 0.4);
+        color = vec4(barColor, 1.0);
+    }
+
+    // --- Shield overlay (extends to the right of current HP) ---
+    float shieldPct = (uMaxHp > 0.0) ? clamp(uShieldHp / uMaxHp, 0.0, 2.0) : 0.0;
+    if (shieldPct > 0.0) {
+        float left = p;
+        float right = min(p + shieldPct, 1.0);
+        if (innerUv.x >= left && innerUv.x <= right) {
+            vec3 shieldColor = vec3(0.55, 0.75, 1.0); // light blue
+            float shieldAlpha = 0.85;
+            color = mix(color, vec4(shieldColor, 1.0), shieldAlpha);
         }
     }
+
+    // --- Incoming damage preview (darken region that will be lost) ---
+    float incPct = (uMaxHp > 0.0) ? clamp(uIncomingDamage / uMaxHp, 0.0, 1.0) : 0.0;
+    if (incPct > 0.0) {
+        float left = max(p - incPct, 0.0);
+        float right = p;
+        if (innerUv.x > left && innerUv.x <= right) {
+            vec3 previewColor = vec3(0.35, 0.0, 0.0); // dark red overlay
+            float previewAlpha = 0.6;
+            color = mix(color, vec4(previewColor, 1.0), previewAlpha);
+        }
+    }
+
+    // --- Segment ticks in HP space ---
+    float hpPos = innerUv.x * uMaxHp;
+    float segSize100  = 100.0;
+    float segSize1000 = 1000.0;
+    float mod100  = mod(hpPos, segSize100);
+    float mod1000 = mod(hpPos, segSize1000);
+    float distTo100  = min(mod100,  segSize100 - mod100);
+    float distTo1000 = min(mod1000, segSize1000 - mod1000);
+    float lineWidth100  = segSize100 * 0.05;   // 5 HP region around each 100 boundary
+    float lineWidth1000 = segSize1000 * 0.05;  // 50 HP region around each 1000 boundary
+    bool valid = (hpPos > 10.0);
+    if (valid && distTo1000 < lineWidth1000 * 0.5) {
+        color = vec4(0.0, 0.0, 0.0, 1.0); // thick major tick
+    } else if (valid && distTo100 < lineWidth100 * 0.5) {
+        color = vec4(0.0, 0.0, 0.0, 0.5); // thin minor tick
+    }
+
+    gl_FragColor = color;
 }
 `;
 
@@ -96,6 +135,8 @@ export class HealthBar {
         this.uniforms = {
             uHealth: { value: 1.0 },
             uMaxHp: { value: maxHp },
+            uShieldHp: { value: 0.0 },
+            uIncomingDamage: { value: 0.0 },
             uColor: { value: color },
             uBgColor: { value: bgColor },
             uBorderColor: { value: borderColor }
@@ -106,7 +147,9 @@ export class HealthBar {
             fragmentShader,
             uniforms: this.uniforms,
             transparent: true,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            depthTest: true,
+            depthWrite: false
         });
 
         this.mesh = new THREE.Mesh(geometry, material);
@@ -119,7 +162,7 @@ export class HealthBar {
     }
 
     updateHealth(current, max) {
-        this.uniforms.uHealth.value = current / max;
+        this.uniforms.uHealth.value = max > 0 ? (current / max) : 0.0;
         this.uniforms.uMaxHp.value = max;
     }
 
@@ -131,5 +174,15 @@ export class HealthBar {
     update(camera) {
         if (!this.group.visible) return;
         this.group.lookAt(camera.position);
+    }
+
+    // Amount of shield in absolute HP units
+    setShield(hp) {
+        this.uniforms.uShieldHp.value = Math.max(0, hp || 0);
+    }
+
+    // Amount of incoming damage preview in absolute HP units
+    setIncomingDamage(hp) {
+        this.uniforms.uIncomingDamage.value = Math.max(0, hp || 0);
     }
 }

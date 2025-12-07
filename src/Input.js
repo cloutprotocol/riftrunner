@@ -18,6 +18,11 @@ export class Input {
 
     onKeyDown(event) {
         const key = event.key.toLowerCase();
+        if (key === 'm' && this.game && this.game.waveManager) {
+            // Debug: force wave spawn
+            this.game.waveManager.spawnWave(this.game.gameTime);
+            return;
+        }
         if (['q', 'w', 'e'].includes(key)) {
             // For Q (projectile), we might want to cast towards mouse position.
             // We need to raycast current mouse pos to ground to get world point.

@@ -1,4 +1,5 @@
 import { Economy } from './Economy.js';
+import * as THREE from 'three';
 
 class ShopItem {
     constructor({ id, name, cost, desc, apply }) {
@@ -18,6 +19,8 @@ export class Shop {
         this.game.economy = this.economy;
         this.owned = new Set();
         this.open = false;
+        this.inBaseRange = false;
+        this.baseRange = 15; // Distance from base to access shop
 
         // Catalog
         this.items = [
@@ -37,80 +40,110 @@ export class Shop {
             })
         ];
 
-        // UI
+        // UI - Modal overlay
+        this.overlay = document.createElement('div');
+        this.overlay.style.position = 'fixed';
+        this.overlay.style.top = '0';
+        this.overlay.style.left = '0';
+        this.overlay.style.width = '100%';
+        this.overlay.style.height = '100%';
+        this.overlay.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
+        this.overlay.style.display = 'none';
+        this.overlay.style.justifyContent = 'center';
+        this.overlay.style.alignItems = 'center';
+        this.overlay.style.zIndex = '1000';
+        this.overlay.style.pointerEvents = 'auto';
+
+        // Modal container
         this.element = document.createElement('div');
-        this.element.style.position = 'absolute';
-        this.element.style.left = '20px';
-        this.element.style.bottom = '20px';
-        this.element.style.width = '320px';
-        this.element.style.pointerEvents = 'auto';
+        this.element.style.width = '600px';
+        this.element.style.maxHeight = '80vh';
+        this.element.style.background = 'rgba(20, 20, 30, 0.95)';
+        this.element.style.border = '2px solid #666';
+        this.element.style.borderRadius = '8px';
+        this.element.style.padding = '20px';
+        this.element.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.5)';
 
         // Header
         this.header = document.createElement('div');
         this.header.style.display = 'flex';
         this.header.style.justifyContent = 'space-between';
         this.header.style.alignItems = 'center';
-        this.header.style.marginBottom = '8px';
+        this.header.style.marginBottom = '16px';
+        this.header.style.borderBottom = '1px solid #555';
+        this.header.style.paddingBottom = '12px';
+
+        const title = document.createElement('h2');
+        title.textContent = 'Shop';
+        title.style.margin = '0';
+        title.style.color = '#fff';
+        this.header.appendChild(title);
 
         this.goldLabel = document.createElement('div');
-        this.goldLabel.style.padding = '6px 10px';
-        this.goldLabel.style.background = 'rgba(0,0,0,0.6)';
-        this.goldLabel.style.border = '1px solid #555';
+        this.goldLabel.style.padding = '8px 12px';
+        this.goldLabel.style.background = 'rgba(255, 215, 0, 0.2)';
+        this.goldLabel.style.border = '1px solid gold';
+        this.goldLabel.style.borderRadius = '4px';
         this.goldLabel.style.fontWeight = 'bold';
+        this.goldLabel.style.color = 'gold';
         this.header.appendChild(this.goldLabel);
-
-        this.toggleBtn = document.createElement('button');
-        this.toggleBtn.textContent = 'Shop (S)';
-        this.toggleBtn.style.padding = '6px 10px';
-        this.toggleBtn.style.cursor = 'pointer';
-        this.toggleBtn.addEventListener('click', () => this.toggle());
-        this.header.appendChild(this.toggleBtn);
 
         this.element.appendChild(this.header);
 
         // Panel
         this.panel = document.createElement('div');
-        this.panel.style.display = 'none';
-        this.panel.style.background = 'rgba(0,0,0,0.75)';
-        this.panel.style.border = '1px solid #555';
-        this.panel.style.padding = '10px';
-        this.panel.style.maxHeight = '260px';
+        this.panel.style.background = 'transparent';
+        this.panel.style.padding = '0';
+        this.panel.style.maxHeight = 'calc(80vh - 120px)';
         this.panel.style.overflow = 'auto';
-        this.panel.style.gap = '8px';
+        this.panel.style.gap = '12px';
         this.panel.style.display = 'grid';
         this.panel.style.gridTemplateColumns = '1fr 1fr';
-        this.panel.style.gridAutoRows = 'minmax(80px, auto)';
+        this.panel.style.gridAutoRows = 'minmax(100px, auto)';
 
         this.itemButtons = new Map();
         for (const item of this.items) {
             const card = document.createElement('div');
-            card.style.border = '1px solid #444';
-            card.style.padding = '8px';
-            card.style.background = '#222';
+            card.style.border = '2px solid #444';
+            card.style.borderRadius = '6px';
+            card.style.padding = '12px';
+            card.style.background = 'rgba(30, 30, 40, 0.9)';
+            card.style.transition = 'border-color 0.2s';
+            card.addEventListener('mouseenter', () => card.style.borderColor = '#888');
+            card.addEventListener('mouseleave', () => card.style.borderColor = '#444');
 
-            const title = document.createElement('div');
-            title.textContent = `${item.name}`;
-            title.style.fontWeight = 'bold';
-            title.style.marginBottom = '4px';
-            card.appendChild(title);
+            const itemTitle = document.createElement('div');
+            itemTitle.textContent = `${item.name}`;
+            itemTitle.style.fontWeight = 'bold';
+            itemTitle.style.marginBottom = '6px';
+            itemTitle.style.color = '#fff';
+            itemTitle.style.fontSize = '14px';
+            card.appendChild(itemTitle);
 
             const desc = document.createElement('div');
             desc.textContent = item.desc;
             desc.style.fontSize = '12px';
-            desc.style.color = '#ccc';
-            desc.style.marginBottom = '6px';
+            desc.style.color = '#aaa';
+            desc.style.marginBottom = '8px';
             card.appendChild(desc);
 
             const cost = document.createElement('div');
-            cost.textContent = `Cost: ${item.cost}`;
-            cost.style.fontSize = '12px';
-            cost.style.marginBottom = '6px';
+            cost.textContent = `${item.cost}g`;
+            cost.style.fontSize = '13px';
+            cost.style.color = 'gold';
+            cost.style.fontWeight = 'bold';
+            cost.style.marginBottom = '8px';
             card.appendChild(cost);
 
             const btn = document.createElement('button');
             btn.textContent = 'Buy';
             btn.style.width = '100%';
+            btn.style.padding = '6px';
             btn.style.cursor = 'pointer';
+            btn.style.border = '1px solid #555';
+            btn.style.borderRadius = '4px';
+            btn.style.background = '#333';
+            btn.style.color = '#fff';
             btn.addEventListener('click', () => this.buy(item));
             card.appendChild(btn);
 
@@ -119,11 +152,41 @@ export class Shop {
         }
 
         this.element.appendChild(this.panel);
+        this.overlay.appendChild(this.element);
 
-        // Keyboard toggle
+        // Close button
+        const closeBtn = document.createElement('button');
+        closeBtn.textContent = 'Close (ESC)';
+        closeBtn.style.marginTop = '16px';
+        closeBtn.style.padding = '10px';
+        closeBtn.style.width = '100%';
+        closeBtn.style.cursor = 'pointer';
+        closeBtn.style.border = '1px solid #555';
+        closeBtn.style.borderRadius = '4px';
+        closeBtn.style.background = '#444';
+        closeBtn.style.color = '#fff';
+        closeBtn.addEventListener('click', () => this.toggle(false));
+        this.element.appendChild(closeBtn);
+
+        // In-base indicator (persistent UI)
+        this.baseIndicator = document.createElement('div');
+        this.baseIndicator.style.position = 'absolute';
+        this.baseIndicator.style.bottom = '20px';
+        this.baseIndicator.style.left = '20px';
+        this.baseIndicator.style.padding = '10px 16px';
+        this.baseIndicator.style.background = 'rgba(0, 100, 200, 0.8)';
+        this.baseIndicator.style.border = '2px solid #0af';
+        this.baseIndicator.style.borderRadius = '6px';
+        this.baseIndicator.style.color = '#fff';
+        this.baseIndicator.style.fontWeight = 'bold';
+        this.baseIndicator.style.display = 'none';
+        this.baseIndicator.style.pointerEvents = 'none';
+        this.baseIndicator.textContent = 'Press S to open Shop';
+
+        // Keyboard toggle (only when in base)
         window.addEventListener('keydown', (e) => {
             const k = e.key.toLowerCase();
-            if (k === 's') this.toggle();
+            if (k === 's' && this.inBaseRange) this.toggle();
             if (k === 'escape' && this.open) this.toggle(false);
         });
 
@@ -134,9 +197,10 @@ export class Shop {
     }
 
     toggle(force) {
+        if (!this.inBaseRange && force !== false) return; // Can't open if not in base
         const next = typeof force === 'boolean' ? force : !this.open;
         this.open = next;
-        this.panel.style.display = this.open ? 'grid' : 'none';
+        this.overlay.style.display = this.open ? 'flex' : 'none';
         this.update();
     }
 
@@ -149,12 +213,22 @@ export class Shop {
     }
 
     update() {
-        this.goldLabel.textContent = `Gold: ${this.economy.getCoins()}`;
+        // Check if champion is in base range
+        if (this.game.champion && this.game.champion.mesh) {
+            const basePos = new THREE.Vector3(-165, 0, 165); // Blue base
+            const dist = this.game.champion.mesh.position.distanceTo(basePos);
+            this.inBaseRange = dist <= this.baseRange;
+            this.baseIndicator.style.display = this.inBaseRange && !this.open ? 'block' : 'none';
+        }
+
+        this.goldLabel.textContent = `${this.economy.getCoins()} Gold`;
         for (const it of this.items) {
             const btn = this.itemButtons.get(it.id);
             const owned = this.owned.has(it.id);
             btn.disabled = owned || !this.economy.canAfford(it.cost);
             btn.textContent = owned ? 'Owned' : 'Buy';
+            btn.style.background = btn.disabled ? '#222' : '#333';
+            btn.style.cursor = btn.disabled ? 'not-allowed' : 'pointer';
         }
     }
 }

@@ -2,7 +2,7 @@ import { createStats } from './Unit.js';
 
 export const Balance = {
   minions: {
-    firstWaveTime: 20,      // seconds until first wave
+    firstWaveTime: 1,      // seconds until first wave
     waveInterval: 30,       // seconds between waves
     scalingInterval: 90,    // minion stat ramp interval (seconds)
   },
@@ -59,6 +59,8 @@ export const Balance = {
   championTemplate: {
     baseHp: 600,
     hpPerLevel: 90,
+    baseMana: 300,
+    manaPerLevel: 50,
     baseAd: 60,
     adPerLevel: 3,
     baseArmor: 30,
@@ -74,12 +76,14 @@ export function getScalingIntervals(gameTimeSeconds) {
 export function computeMinionStats(type, gameTimeSeconds) {
   const t = Balance.minionTemplates[type];
   const n = getScalingIntervals(gameTimeSeconds);
+
+  // Scaling Formula: Base + (PerInterval * n)
   return createStats(
-    t.baseHp + t.hpPerInterval * n,
-    t.baseAd + t.adPerInterval * n,
+    t.baseHp + (t.hpPerInterval * n),
+    t.baseAd + (t.adPerInterval * n),
     t.attackRange,
     t.attackSpeed,
-    t.baseArmor + t.armorPerInterval * n,
+    t.baseArmor + (t.armorPerInterval * n),
     t.moveSpeed,
     0 // magicResist placeholder
   );
@@ -101,7 +105,7 @@ export function computeTowerStats(type, gameTimeSeconds) {
 
 export function computeChampionStats(level) {
   const c = Balance.championTemplate;
-  return createStats(
+  const stats = createStats(
     c.baseHp + c.hpPerLevel * (level - 1),
     c.baseAd + c.adPerLevel * (level - 1),
     10, // base attack range placeholder
@@ -110,5 +114,8 @@ export function computeChampionStats(level) {
     c.baseMoveSpeed,
     0
   );
+  // Add mana for champion without changing other units' stats shapes
+  stats.maxMana = c.baseMana + c.manaPerLevel * (level - 1);
+  stats.mana = stats.maxMana;
+  return stats;
 }
-

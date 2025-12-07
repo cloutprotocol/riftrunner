@@ -59,13 +59,15 @@ export class Game {
         // Minions & Waves
         this.minions = [];
 
-        // VFX
-        this.vfx = new VFXManager(this.scene);
+        // VFX (pass renderer now; set camera after it's created)
+        this.vfx = new VFXManager(this.scene, this.renderer);
 
         // Components
         this.map = new GameMap(this.scene, this); // Pass this (game)
         this.champion = new Champion(this.scene, this);
         this.camera = new Camera(this.champion.mesh);
+        // Provide camera to VFX for screen projection
+        this.vfx.setCamera(this.camera.instance);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map, this);
 
         this.waveManager = new WaveManager(this);
@@ -156,7 +158,7 @@ export class Game {
         }
 
         // Update logic
-        this.champion.update(delta, this.map.getObstacles());
+        this.champion.update(delta, this.map.getWalls()); // Fixed: getObstacles -> getWalls
         this.camera.update();
         this.gui.update();
         this.vfx.update(delta);
@@ -169,9 +171,14 @@ export class Game {
             const enemies = [
                 ...this.minions.filter(m => m.team !== minion.team),
                 ...this.map.towers.filter(t => t.team !== minion.team),
-                ...this.map.nexuses.filter(n => n.team !== minion.team),
-                this.champion
+                ...this.map.nexuses.filter(n => n.team !== minion.team)
             ];
+
+            // Only add champion if enemy
+            if (this.champion.team !== minion.team) {
+                enemies.push(this.champion);
+            }
+
             minion.update(delta, enemies, this);
         }
 

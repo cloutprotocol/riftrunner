@@ -114,14 +114,14 @@ export class Champion {
             // Try X movement
             const nextPosX = nextPos.clone();
             nextPosX.x += direction.x * moveDistance;
-            if (!this.checkCollision(nextPosX, obstacles)) {
+            if (!this.checkCollision(nextPosX, this.game)) {
                 nextPos.x = nextPosX.x;
             }
 
             // Try Z movement
             const nextPosZ = nextPos.clone();
             nextPosZ.z += direction.z * moveDistance;
-            if (!this.checkCollision(nextPosZ, obstacles)) {
+            if (!this.checkCollision(nextPosZ, this.game)) {
                 nextPos.z = nextPosZ.z;
             }
 
@@ -149,24 +149,44 @@ export class Champion {
         // Box3.setFromObject includes the full mesh.
     }
 
-    checkCollision(nextPos, obstacles) {
+    checkCollision(nextPos, game) {
         // Create a temp box at nextPos
         const tempMesh = this.mesh.clone();
         tempMesh.position.copy(nextPos);
         const tempBox = new THREE.Box3().setFromObject(tempMesh);
 
-        for (const obstacle of obstacles) {
-            if (tempBox.intersectsBox(obstacle)) {
-                return true;
-            }
+        // 1. Walls
+        const walls = game.map.getWalls();
+        for (const wall of walls) {
+            if (tempBox.intersectsBox(wall)) return true;
         }
+
+        // 2. Towers (Enemy only)
+        for (const tower of game.map.towers) {
+            if (tower.stats.dead) continue;
+            if (tower.team === this.team) continue;
+            if (tempBox.intersectsBox(tower.collider)) return true;
+        }
+
+        // 3. Minions (Enemy only)
+        for (const minion of game.minions) {
+            if (!minion.active || minion.stats.dead) continue;
+            if (minion.team === this.team) continue;
+            if (tempBox.intersectsBox(minion.collider)) return true;
+        }
+
         return false;
     }
 
     takeDamage(amount) {
         if (this.stats.dead) return;
 
-        applyDamage(this.stats, amount);
+        const dealt = applyDamage(this.stats, amount);
+
+        // Floating damage number VFX over champion
+        if (this.game && this.game.vfx) {
+            this.game.vfx.createDamageNumber(this.mesh.position, dealt, { color: '#ff3b3b' });
+        }
 
         if (this.stats.dead) {
             this.die();
@@ -196,8 +216,8 @@ export class Champion {
         this.healthBar.setVisible(true);
         this.selectionRing.visible = true;
 
-        // Reset Position (Blue Base)
-        this.mesh.position.set(-80, 2, 80);
+        // Reset Position (Blue Base - safe spot behind Nexus)
+        this.mesh.position.set(-180, 2, 180);
         this.updateCollider();
         this.selectionRing.position.x = this.mesh.position.x;
         this.selectionRing.position.z = this.mesh.position.z;
