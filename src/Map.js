@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { Tower } from './Tower.js';
 
 export class Map {
     constructor(scene) {
         this.scene = scene;
         this.obstacles = [];
+        this.towers = [];
         this.createMap();
     }
 
@@ -17,34 +19,6 @@ export class Map {
         this.scene.add(this.ground);
 
         // Lanes (Visuals)
-        this.createLane(0, 0, 200, 20, 0x556655); // Mid
-        this.createLane(0, 0, 250, 20, 0x556655, Math.PI / 4); // Top-Right / Bot-Left diagonal? No, simple straight lanes for now or approximate.
-        // Let's follow the PRD: Top (BL to TR), Mid (Diagonal?), Bot (TL to BR).
-        // Actually PRD says:
-        // Top: BL to TR (diagonal)
-        // Mid: Center (diagonal?)
-        // Bot: TL to BR (diagonal)
-        // Wait, standard MOBA is:
-        // Mid: BL to TR (diagonal)
-        // Top: Left and Top edges
-        // Bot: Bottom and Right edges
-        // PRD says: "Top lane: corridor from bottom-left to top-right edge" -> That's usually Mid in Dota/LoL? No, Mid is the shortest.
-        // Let's stick to a simplified representation.
-        // Mid: Straight line Z axis? Or Diagonal?
-        // Let's make:
-        // Mid: Z axis (0,0)
-        // Top: Left (-X) and Top (-Z)
-        // Bot: Right (+X) and Bottom (+Z)
-
-        // Actually, let's just make 3 distinct paths for simplicity as requested "approximating Summoner's Rift".
-        // Mid Lane: Straight line along X=Z (Diagonal)
-        // Top Lane: Curve or L-shape?
-        // Let's keep it simple:
-        // Ground is 200x200.
-        // Mid: Diagonal from (-90, -90) to (90, 90).
-        // Top: (-90, -90) -> (-90, 90) -> (90, 90).
-        // Bot: (-90, -90) -> (90, -90) -> (90, 90).
-
         // Mid Lane Visual
         const midGeo = new THREE.PlaneGeometry(280, 20);
         const laneMat = new THREE.MeshStandardMaterial({ color: 0x667766 });
@@ -100,8 +74,6 @@ export class Map {
         this.scene.add(river);
 
         // Walls / Jungle (Obstacles)
-        // We need to block the areas between lanes.
-        // 4 main jungle quadrants.
         const wallMat = new THREE.MeshStandardMaterial({ color: 0x223322 });
 
         // Quadrant 1 (Top-Left of Mid)
@@ -140,6 +112,51 @@ export class Map {
         redBase.receiveShadow = true;
         this.scene.add(redBase);
         this.obstacles.push(new THREE.Box3().setFromObject(redBase));
+
+        // Towers
+        this.createTowers();
+    }
+
+    createTowers() {
+        // Blue Team (Bottom Left)
+        // Mid Lane
+        this.createTower(-60, 60, 'blue'); // Inner
+        this.createTower(-30, 30, 'blue'); // Outer
+
+        // Top Lane
+        this.createTower(-90, 40, 'blue'); // Inner
+        this.createTower(-90, -20, 'blue'); // Outer
+
+        // Bot Lane
+        this.createTower(-40, 90, 'blue'); // Inner
+        this.createTower(20, 90, 'blue'); // Outer
+
+        // Nexus Towers
+        this.createTower(-80, 80, 'blue');
+        this.createTower(-75, 85, 'blue');
+
+        // Red Team (Top Right)
+        // Mid Lane
+        this.createTower(60, -60, 'red'); // Inner
+        this.createTower(30, -30, 'red'); // Outer
+
+        // Top Lane
+        this.createTower(40, -90, 'red'); // Inner
+        this.createTower(-20, -90, 'red'); // Outer
+
+        // Bot Lane
+        this.createTower(90, -40, 'red'); // Inner
+        this.createTower(90, 20, 'red'); // Outer
+
+        // Nexus Towers
+        this.createTower(80, -80, 'red');
+        this.createTower(75, -85, 'red');
+    }
+
+    createTower(x, z, team) {
+        const tower = new Tower(this.scene, new THREE.Vector3(x, 0, z), team);
+        this.towers.push(tower);
+        this.obstacles.push(tower.collider);
     }
 
     createLane(x, z, width, length, color, rotation = 0) {

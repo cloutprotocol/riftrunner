@@ -43,7 +43,7 @@ export class Game {
 
         // Components
         this.map = new Map(this.scene);
-        this.champion = new Champion(this.scene);
+        this.champion = new Champion(this.scene, this);
         this.camera = new Camera(this.champion.mesh);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map);
 
@@ -53,6 +53,8 @@ export class Game {
         this.abilitiesUI = new AbilitiesUI(this);
         this.gui.addComponent(this.minimap);
         this.gui.addComponent(this.abilitiesUI);
+
+        this.projectiles = [];
 
         // Clock
         this.clock = new THREE.Clock();
@@ -75,6 +77,10 @@ export class Game {
         window.addEventListener('resize', () => this.onWindowResize());
     }
 
+    addProjectile(projectile) {
+        this.projectiles.push(projectile);
+    }
+
     start() {
         this.renderer.setAnimationLoop(() => this.update());
     }
@@ -83,7 +89,7 @@ export class Game {
         const delta = this.clock.getDelta();
         const now = performance.now();
 
-        // FPS Calculation
+        // FPS Counter Logic
         this.frameCount++;
         if (now - this.lastTime >= 1000) {
             this.fpsDiv.innerText = `FPS: ${this.frameCount}`;
@@ -95,6 +101,22 @@ export class Game {
         this.champion.update(delta, this.map.getObstacles());
         this.camera.update();
         this.gui.update();
+
+        // Update Towers
+        if (this.map.towers) {
+            for (const tower of this.map.towers) {
+                tower.update(delta, this.champion, this);
+            }
+        }
+
+        // Update Projectiles (Global)
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+            const p = this.projectiles[i];
+            p.update(delta);
+            if (!p.active) {
+                this.projectiles.splice(i, 1);
+            }
+        }
 
         // Render
         this.renderer.render(this.scene, this.camera.instance);

@@ -10,7 +10,6 @@ export class AbilityManager {
             w: new WAbility(champion, scene),
             e: new EAbility(champion, scene)
         };
-        this.projectiles = [];
     }
 
     cast(key, mousePos) {
@@ -25,19 +24,6 @@ export class AbilityManager {
         for (const key in this.abilities) {
             this.abilities[key].update(delta);
         }
-
-        // Update projectiles
-        for (let i = this.projectiles.length - 1; i >= 0; i--) {
-            const p = this.projectiles[i];
-            p.update(delta);
-            if (!p.active) {
-                this.projectiles.splice(i, 1);
-            }
-        }
-    }
-
-    addProjectile(projectile) {
-        this.projectiles.push(projectile);
     }
 }
 
@@ -96,7 +82,21 @@ class QAbility extends Ability {
             40, // Speed
             this.color
         );
-        this.champion.abilityManager.addProjectile(projectile);
+        // Need access to game instance. Champion has scene, but maybe we should pass game to ability manager?
+        // Or just access via global? No.
+        // Let's assume champion has reference to game? It doesn't yet.
+        // Let's add game reference to Champion or pass it down.
+        // Actually, let's just use a hack for now or fix architecture.
+        // Better: Pass game to AbilityManager constructor.
+        // But for now, let's see... Champion is created in Game.
+        // Let's add this.game = game to Champion?
+        // Wait, I can't easily change Champion constructor signature everywhere without checking.
+        // In Game.js: this.champion = new Champion(this.scene);
+        // I can change it to new Champion(this.scene, this);
+        // Let's do that.
+
+        // Assuming Champion has this.game:
+        this.champion.game.addProjectile(projectile);
 
         // Trigger Recoil Animation
         this.recoilTime = 0.2; // 200ms recoil

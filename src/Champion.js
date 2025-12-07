@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { AbilityManager } from './Ability.js';
 
 export class Champion {
-    constructor(scene) {
+    constructor(scene, game) {
         this.scene = scene;
+        this.game = game; // Store game reference
         this.speed = 20; // units per second
         this.target = null;
         this.velocity = new THREE.Vector3();
+        this.team = 'blue';
 
         // Mesh (Cube)
         const geometry = new THREE.BoxGeometry(2, 4, 2);

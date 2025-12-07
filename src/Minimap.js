@@ -114,6 +114,21 @@ export class Minimap {
         this.ctx.arc(mapPos.x, mapPos.y, 4, 0, Math.PI * 2);
         this.ctx.fill();
 
+        // Draw Towers
+        if (this.game.map.towers) {
+            for (const tower of this.game.map.towers) {
+                const tPos = this.worldToMap(tower.position.x, tower.position.z);
+                this.ctx.fillStyle = tower.team === 'blue' ? '#0000ff' : '#ff0000';
+                this.ctx.strokeStyle = '#ffffff';
+                this.ctx.lineWidth = 1;
+
+                this.ctx.beginPath();
+                this.ctx.arc(tPos.x, tPos.y, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+                this.ctx.stroke();
+            }
+        }
+
         // Draw Camera Viewport (Optional)
         // Could project camera frustum, but simple rect is enough for now
     }

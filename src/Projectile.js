@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 
 export class Projectile {
-    constructor(scene, position, direction, range, speed, color) {
+    constructor(scene, position, direction, range, speed, color, target = null) {
         this.scene = scene;
         this.startPos = position.clone();
         this.position = position.clone();
         this.direction = direction.normalize();
         this.range = range;
         this.speed = speed;
+        this.color = color;
+        this.target = target; // Object3D to follow
         this.active = true;
 
-        const geometry = new THREE.SphereGeometry(0.8, 8, 8);
+        const geometry = new THREE.SphereGeometry(0.2, 8, 8);
         const material = new THREE.MeshBasicMaterial({ color: color });
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.position.copy(this.position);
@@ -20,12 +22,42 @@ export class Projectile {
     update(delta) {
         if (!this.active) return;
 
+        if (this.target) {
+            // Homing Logic
+            const targetPos = this.target.position.clone();
+            // targetPos.y = this.position.y; // REMOVED: Allow 3D homing to strike character center
+
+            const dirToTarget = new THREE.Vector3().subVectors(targetPos, this.position).normalize();
+            // Steer towards target (perfect homing for now)
+            this.direction.copy(dirToTarget);
+        }
+
         const moveDist = this.speed * delta;
         this.position.addScaledVector(this.direction, moveDist);
         this.mesh.position.copy(this.position);
 
         if (this.position.distanceTo(this.startPos) >= this.range) {
             this.destroy();
+        }
+
+        // Simple collision check with target if homing
+        if (this.target) {
+            // Check distance to target center (assuming target is ~2 units tall, center at y=2)
+            // Champion mesh is at y=2, so target.position is center.
+            const dist = this.position.distanceTo(this.target.position);
+            if (dist < 1.5) { // Increased hit radius slightly
+                this.destroy();
+                // Visual feedback: Flash target red
+                if (this.target.material && this.target.material.emissive) {
+                    const oldEmissive = this.target.material.emissive.getHex();
+                    this.target.material.emissive.setHex(0xff0000);
+                    setTimeout(() => {
+                        if (this.target && this.target.material) {
+                            this.target.material.emissive.setHex(oldEmissive);
+                        }
+                    }, 100);
+                }
+            }
         }
     }
 
