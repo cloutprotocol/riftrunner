@@ -173,67 +173,85 @@ export class DemoMode {
         if (this.currentGame) this.currentGame.applyPerfSettings();
     }
 
-    createBillboardButton() {
-        const btn = document.createElement('button');
-        btn.innerText = 'SCORE';
-        btn.title = 'Hold to view scoreboard';
+    createCameraButton() {
+        if (this._camBtn) return;
+        const btn = document.createElement('div');
+        btn.innerHTML = `
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+        `;
         btn.style.position = 'fixed';
-        btn.style.right = '14px';
-        btn.style.bottom = '58px';
-        btn.style.padding = '8px 12px';
-        btn.style.fontFamily = 'monospace';
-        btn.style.fontSize = '12px';
-        btn.style.border = '1px solid rgba(255,255,255,0.4)';
-        btn.style.color = '#e8f6ff';
-        btn.style.background = 'rgba(0,0,0,0.55)';
-        btn.style.borderRadius = '4px';
+        btn.style.left = '20px';
+        btn.style.bottom = '20px';
+        btn.style.padding = '12px';
+        btn.style.color = 'white';
+        btn.style.background = 'rgba(0,0,0,0.6)';
+        btn.style.borderRadius = '50%';
+        btn.style.border = '2px solid rgba(255,255,255,0.5)';
         btn.style.zIndex = '3500';
         btn.style.cursor = 'pointer';
-        btn.onmousedown = (e) => { e.preventDefault(); this._holdBillboard = true; };
-        btn.onmouseup = (e) => { e.preventDefault(); this._holdBillboard = false; };
-        btn.onmouseleave = () => { this._holdBillboard = false; };
-        btn.ontouchstart = (e) => { e.preventDefault(); this._holdBillboard = true; };
-        btn.ontouchend = (e) => { e.preventDefault(); this._holdBillboard = false; };
+        btn.style.transition = 'all 0.2s';
+        btn.style.display = 'flex';
+        btn.style.alignItems = 'center';
+        btn.style.justifyContent = 'center';
+
+        btn.onmouseenter = () => {
+            btn.style.background = 'rgba(255,255,255,0.15)';
+            btn.style.borderColor = 'white';
+            btn.style.transform = 'scale(1.1)';
+        };
+        btn.onmouseleave = () => {
+            btn.style.background = 'rgba(0,0,0,0.6)';
+            btn.style.borderColor = 'rgba(255,255,255,0.5)';
+            btn.style.transform = 'scale(1)';
+        };
+        btn.onclick = (e) => {
+            e.preventDefault();
+            this.cycleCameraView();
+        };
+
         document.body.appendChild(btn);
-        this._billboardBtn = btn;
-        window.addEventListener('blur', () => { this._holdBillboard = false; });
+        this._camBtn = btn;
     }
 
-    updateBillboardHold(delta) {
-        const cam = this.currentGame?.camera?.instance;
-        const bb = (this.currentGame?.map?.billboards && this.currentGame.map.billboards[0]) ? this.currentGame.map.billboards[0] : null;
-        if (!cam || !bb) return;
-        const bbPos = bb.position.clone();
-        const vantage = bbPos.clone().add(new THREE.Vector3(0, -18, 75));
+    cycleCameraView() {
+        this.cameraMode = (this.cameraMode + 1) % 3;
+        const cam = this.currentGame.camera;
 
-        if (this._holdBillboard) {
-            if (!this._camOverride) {
-                this._camReturn = { pos: cam.position.clone(), quat: cam.quaternion.clone() };
-                this._camOverride = true;
-                this._returning = false;
-            }
-            cam.position.lerp(vantage, Math.min(1, delta * 3.5));
-            const lookMat = new THREE.Matrix4().lookAt(cam.position, bbPos.clone(), new THREE.Vector3(0, 1, 0));
-            const q = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-            cam.quaternion.slerp(q, Math.min(1, delta * 3.5));
-        } else if (this._camOverride) {
-            if (!this._returning) this._returning = true;
-            if (this._camReturn) {
-                cam.position.lerp(this._camReturn.pos, Math.min(1, delta * 3.0));
-                cam.quaternion.slerp(this._camReturn.quat, Math.min(1, delta * 3.0));
-                const posDiff = cam.position.clone().sub(this._camReturn.pos).length();
-                const angleDiff = 2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(this._camReturn.quat))));
-                if (posDiff < 0.15 && angleDiff < 0.02) {
-                    this._camOverride = false;
-                    this._returning = false;
-                    this._camReturn = null;
-                }
+        // Reset state
+        this.currentGame.setCinemaBars(false);
+        if (this.flyover) this.flyover.active = false;
+
+        if (this.cameraMode === 0) {
+            // Cinematic / Flyover
+            console.log("Camera: Cinematic Mode");
+            this.currentGame.setCinemaBars(true);
+            if (this.intro && this.intro.active) {
+                // Intro still running
             } else {
-                this._camOverride = false;
-                this._returning = false;
+                if (this.flyover) this.flyover.active = true;
+            }
+        } else if (this.cameraMode === 1) {
+            // Player Locked
+            console.log("Camera: Player Mode");
+            if (cam) cam.followTarget();
+        } else if (this.cameraMode === 2) {
+            // Random View
+            console.log("Camera: Random View");
+            // Pick random tower or billboard
+            const targets = [];
+            if (this.currentGame.map.towers) targets.push(...this.currentGame.map.towers.map(t => t.group.position));
+            if (this.currentGame.map.billboards) targets.push(...this.currentGame.map.billboards.map(b => b.position));
+
+            if (targets.length > 0) {
+                const target = targets[Math.floor(Math.random() * targets.length)];
+                if (cam) cam.setFreeTarget(target);
             }
         }
     }
+
     startNewSimulation() {
         // Dispose old game if exists
         if (this.currentGame) {
@@ -265,11 +283,13 @@ export class DemoMode {
         // Prewarm to reduce first-cut hitches
         if (this.currentGame.prewarm) this.currentGame.prewarm();
 
-        // Disable camera shake and internal update in demo mode to prevent jitter/conflict
+        // Camera Setup
+        this.cameraMode = 0; // Default to Cinematic
         if (this.currentGame.camera) {
+            this._originalCamUpdate = this.currentGame.camera.update; // Save original
             this.currentGame.camera.shake = () => { };
             this.currentGame.camera.pulseZoom = () => { };
-            this.currentGame.camera.update = () => { }; // Disable internal camera logic (follow/zoom)
+            this.currentGame.camera.update = () => { }; // Disable internal loop
         }
 
         // Create/update flyover camera controller
@@ -339,6 +359,9 @@ export class DemoMode {
             });
             folder.open();
         }
+
+        // Create Camera Button (if not exists)
+        this.createCameraButton();
     }
 
     loop() {
@@ -350,12 +373,20 @@ export class DemoMode {
             // Update game logic (physics, AI, etc.)
             // We call updateLogic instead of update() to skip the default render
             this.currentGame.updateLogic(delta);
-            // Camera: run intro timeline first
-            if (this.intro && this.intro.active) {
-                this.updateIntroCinematic(delta);
+
+            // Camera Logic based on Mode
+            if (this.cameraMode === 0) {
+                // Cinematic
+                if (this.intro && this.intro.active) {
+                    this.updateIntroCinematic(delta);
+                } else {
+                    this.flyover.update(delta);
+                }
             } else {
-                // Resume flyover control unless camera is overridden by SCORE hold
-                if (!this._camOverride) this.flyover.update(delta);
+                // Player or Random: Use standard camera update
+                if (this._originalCamUpdate) {
+                    this._originalCamUpdate.call(this.currentGame.camera, delta);
+                }
             }
 
             // Render using the flyover camera position

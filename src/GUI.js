@@ -84,32 +84,42 @@ export class GUI {
     }
 
     createDemoButton() {
+        if (this.game.isDemo) return; // Replaced by Camera button in DemoMode
+
         const btn = document.createElement('a');
         btn.href = '?demo=true';
-        btn.innerText = 'WATCH DEMO';
+        btn.innerHTML = `
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px; vertical-align: middle;">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span style="vertical-align: middle;">WATCH DEMO</span>
+        `;
         btn.style.position = 'absolute';
-        // Move to bottom-left to avoid overlapping debug GUI
-        btn.style.bottom = '10px';
-        btn.style.left = '10px';
-        btn.style.top = '';
-        btn.style.right = '';
+        btn.style.bottom = '20px';
+        btn.style.left = '20px';
         btn.style.color = 'white';
         btn.style.fontFamily = '"Jura", sans-serif';
-        btn.style.fontSize = '14px';
+        btn.style.fontSize = '18px'; // Bigger
+        btn.style.fontWeight = 'bold';
         btn.style.textDecoration = 'none';
-        btn.style.border = '1px solid rgba(255, 255, 255, 0.3)';
-        btn.style.padding = '8px 16px';
-        btn.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
-        btn.style.borderRadius = '4px';
+        btn.style.border = '2px solid rgba(255, 255, 255, 0.5)';
+        btn.style.padding = '12px 24px'; // Bigger
+        btn.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
+        btn.style.borderRadius = '6px';
         btn.style.transition = 'all 0.2s';
+        btn.style.display = 'flex';
+        btn.style.alignItems = 'center';
+        btn.style.zIndex = '3001';
 
         btn.onmouseenter = () => {
-            btn.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
+            btn.style.backgroundColor = 'rgba(255, 255, 255, 0.15)';
             btn.style.borderColor = 'white';
+            btn.style.transform = 'scale(1.05)';
         };
         btn.onmouseleave = () => {
-            btn.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
-            btn.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+            btn.style.backgroundColor = 'rgba(0, 0, 0, 0.6)';
+            btn.style.borderColor = 'rgba(255, 255, 255, 0.5)';
+            btn.style.transform = 'scale(1)';
         };
 
         this.game.container.appendChild(btn);
