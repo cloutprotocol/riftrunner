@@ -94,9 +94,20 @@ export class GUI {
             </svg>
             <span style="vertical-align: middle;">WATCH DEMO</span>
         `;
+        const isMobile = window.innerWidth < 768;
         btn.style.position = 'absolute';
-        btn.style.bottom = '20px';
-        btn.style.left = '20px';
+        if (isMobile) {
+            btn.style.top = '10px';
+            btn.style.left = '10px';
+            btn.style.bottom = 'auto';
+            // Smaller button on mobile
+            btn.style.padding = '8px 16px';
+            btn.style.fontSize = '14px';
+        } else {
+            btn.style.bottom = '20px';
+            btn.style.left = '20px';
+            btn.style.top = 'auto';
+        }
         btn.style.color = 'white';
         btn.style.fontFamily = '"Jura", sans-serif';
         btn.style.fontSize = '18px'; // Bigger

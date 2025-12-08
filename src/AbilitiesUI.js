@@ -17,9 +17,21 @@ export class AbilitiesUI {
         this.element.style.border = '1px solid #6b5730';
         this.element.style.borderRadius = '10px';
         this.element.style.boxShadow = '0 6px 20px rgba(0,0,0,0.5)';
-        this.element.style.padding = '8px 12px';
-        this.element.style.minWidth = '420px';
-        this.element.style.maxWidth = '70vw';
+
+        const isMobile = window.innerWidth < 768;
+        if (isMobile) {
+            this.element.style.padding = '4px 8px';
+            this.element.style.minWidth = 'auto';
+            this.element.style.width = '95%';
+            this.element.style.gap = '4px';
+            this.element.style.bottom = '10px';
+        } else {
+            this.element.style.padding = '8px 12px';
+            this.element.style.minWidth = '420px';
+            this.element.style.gap = '10px';
+        }
+
+        this.element.style.maxWidth = '90vw';
         this.element.style.overflow = 'visible';
 
         this.slots = {};
@@ -87,7 +99,7 @@ export class AbilitiesUI {
         this.scoreBtn.style.cursor = 'pointer';
         this.scoreBtn.style.pointerEvents = 'auto';
         const hold = (v) => {
-            try { window.dispatchEvent(new CustomEvent('rift:holdScore', { detail: { holding: !!v } })); } catch {}
+            try { window.dispatchEvent(new CustomEvent('rift:holdScore', { detail: { holding: !!v } })); } catch { }
         };
         this.scoreBtn.onmousedown = (e) => { e.stopPropagation(); e.preventDefault(); hold(true); };
         this.scoreBtn.onmouseup = (e) => { e.stopPropagation(); e.preventDefault(); hold(false); };
@@ -128,6 +140,18 @@ export class AbilitiesUI {
         overlay.style.background = 'linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0.85))';
         overlay.style.transition = 'height 0.1s linear';
         slot.appendChild(overlay);
+
+        // Interaction
+        const trigger = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.game && this.game.champion && this.game.champion.abilityManager) {
+                this.game.champion.abilityManager.cast(key.toLowerCase(), null);
+            }
+        };
+        slot.addEventListener('mousedown', trigger);
+        slot.addEventListener('touchstart', trigger, { passive: false });
+        slot.style.cursor = 'pointer';
 
         this.abilityRow.appendChild(slot);
         this.slots[key.toLowerCase()] = { element: slot, overlay: overlay };

@@ -360,6 +360,9 @@ export class Game {
         this.fpsDiv.style.padding = '5px';
         this.fpsDiv.style.fontFamily = 'monospace';
         this.fpsDiv.style.pointerEvents = 'none'; // Important so clicks pass through
+        if (window.innerWidth < 768) {
+            this.fpsDiv.style.display = 'none';
+        }
         this.container.appendChild(this.fpsDiv);
         this.frameCount = 0;
         this.lastTime = 0;
@@ -407,7 +410,10 @@ export class Game {
         this.applyPerfSettings();
 
         // Debug controls (lil-gui). Press 'G' to toggle visibility.
-        this.debug = new DebugControls(this);
+        // Disable on mobile to save screen space
+        if (window.innerWidth >= 768) {
+            this.debug = new DebugControls(this);
+        }
     }
 
     // External API to update billboard score on the sign

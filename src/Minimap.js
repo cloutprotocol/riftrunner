@@ -3,19 +3,31 @@ import * as THREE from 'three';
 export class Minimap {
     constructor(game) {
         this.game = game;
-        this.size = 200; // px
-        this.mapScale = 1.0; // Scale factor
+        const isMobile = window.innerWidth < 768;
+        this.size = isMobile ? 140 : 200; // Smaller on mobile
+        this.mapScale = 1.0;
 
         this.element = document.createElement('div');
         this.element.dataset.interactive = 'true';
         this.element.style.position = 'absolute';
-        this.element.style.bottom = '20px';
-        this.element.style.right = '20px';
+
+        if (isMobile) {
+            // Top-right on mobile to clear bottom controls
+            this.element.style.top = '10px';
+            this.element.style.right = '10px';
+            this.element.style.bottom = 'auto';
+        } else {
+            // Bottom-right on desktop
+            this.element.style.bottom = '20px';
+            this.element.style.right = '20px';
+            this.element.style.top = 'auto';
+        }
+
         this.element.style.width = `${this.size}px`;
         this.element.style.height = `${this.size}px`;
         this.element.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
         this.element.style.border = '2px solid #444';
-        this.element.style.pointerEvents = 'auto'; // Allow interaction if needed later
+        this.element.style.pointerEvents = 'auto';
 
         this.canvas = document.createElement('canvas');
         this.canvas.dataset.interactive = 'true';
