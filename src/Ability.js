@@ -195,9 +195,9 @@ class QAbility extends Ability {
             enemies.push(...game.map.nexuses.filter(n => n.team !== myTeam && !n.stats.dead));
             if (game.champion && game.champion.team !== myTeam && !game.champion.stats.dead) enemies.push(game.champion);
         }
-        const aimPoint = mousePos ? mousePos.clone() : origin.clone().add(new THREE.Vector3(0,0,1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(10));
+        const aimPoint = mousePos ? mousePos.clone() : origin.clone().add(new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(10));
         const getPos = (u) => (u.group?.position) || (u.mesh?.position) || u.position || origin;
-        enemies.sort((a,b) => getPos(a).distanceToSquared(aimPoint) - getPos(b).distanceToSquared(aimPoint));
+        enemies.sort((a, b) => getPos(a).distanceToSquared(aimPoint) - getPos(b).distanceToSquared(aimPoint));
         const targets = enemies.slice(0, 3);
         if (targets.length === 0) return;
 
@@ -231,7 +231,7 @@ class QAbility extends Ability {
                 // Higher initial arc for nearer enemies
                 const g = 30;
                 proj.gravity = g;
-                let targetPos = t ? getPos(t).clone() : spawn.clone().add(new THREE.Vector3(0,0,1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(8));
+                let targetPos = t ? getPos(t).clone() : spawn.clone().add(new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(8));
                 const dist2d = new THREE.Vector3(targetPos.x - spawn.x, 0, targetPos.z - spawn.z).length();
                 const nearFactor = Math.max(0, Math.min(1, 1.0 - dist2d / this.range)); // closer -> 1
                 const baseH = 16.0, extraH = 12.0; // tune
@@ -252,9 +252,9 @@ class QAbility extends Ability {
                     const mHead = new THREE.Mesh(head, matH); mHead.position.y = 0.9; group.add(mHead);
                     group.layers.enable(1);
                     // Swap mesh
-                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch {}
+                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch { }
                     proj.mesh = group; proj.scene.add(group);
-                } catch {}
+                } catch { }
                 // Impact effects
                 proj.onHitEffect = (unit, g) => {
                     const hitPos = proj.position.clone();
@@ -427,22 +427,24 @@ class WAbility extends Ability {
             this._tickTimer -= this.tickInterval;
             const dmg = dps * this.tickInterval; // structures/others
             const dmgMinion = minionDps * this.tickInterval; // consistent minion damage
-            const enemies = [
-                ...game.minions.filter(m => m.team !== this.champion.team),
-                ...game.map.towers.filter(t => t.team !== this.champion.team)
-            ];
+            const enemies = [];
+            if (game.minions) enemies.push(...game.minions.filter(m => m.team !== this.champion.team && m.active && !m.stats.dead));
+            if (game.map?.towers) enemies.push(...game.map.towers.filter(t => t.team !== this.champion.team && !t.stats.dead));
+            if (game.map?.nexuses) enemies.push(...game.map.nexuses.filter(n => n.team !== this.champion.team && !n.stats.dead));
+            if (game.champion && game.champion.team !== this.champion.team && !game.champion.stats.dead) enemies.push(game.champion);
+
             for (const e of enemies) {
                 const pos = e.mesh?.position || e.group?.position || e.position;
                 if (!pos) continue;
                 if (pos.distanceToSquared(this.center) <= radiusSq) {
                     if (e.takeDamage) {
-                        if (e.constructor?.name === 'Minion') e.takeDamage(dmgMinion, 'magic');
+                        if (e.isMinion) e.takeDamage(dmgMinion, 'magic');
                         else e.takeDamage(dmg, 'magic');
                     }
                     // Apply slow to units that can move
-                    if (e.constructor?.name === 'Minion') {
-                        e.slowMult = Math.min(e.slowMult ?? 1.0, this.slowMult);
-                        e.slowTimer = Math.max(e.slowTimer ?? 0, this.slowDuration);
+                    if (e.isMinion || e.isChampion) {
+                        if (typeof e.slowMult !== 'undefined') e.slowMult = Math.min(e.slowMult ?? 1.0, this.slowMult);
+                        if (typeof e.slowTimer !== 'undefined') e.slowTimer = Math.max(e.slowTimer ?? 0, this.slowDuration);
                         // Apply a mild burn while standing in ring
                         if (typeof e.applyBurn === 'function') e.applyBurn(10, 0.5);
                     }

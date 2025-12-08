@@ -9,7 +9,7 @@ export class WaveManager {
         this.waveIndex = 0; // increments after each wave spawn
         this.dev = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) || false;
         this.nextWaveTime = Balance.minions.firstWaveTime;
-        this.maxActive = Balance.minions.maxActive || 40;
+        this.maxActive = 100; // Increased from 40 to support larger waves
         this.spawnQueue = [];
         this.spawnsPerFrame = 6; // throttle to avoid bursts
         console.log(`WaveManager: First wave at ${this.nextWaveTime}s`);

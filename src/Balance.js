@@ -7,12 +7,12 @@ export const Balance = {
     scalingInterval: 90,    // minion stat ramp interval (seconds)
     extraMeleeInterval: 12 * 60, // add +1 melee every 12 minutes (prototype simplification)
     extraMeleeMax: 2,       // cap extra melee to avoid runaway counts
-    maxActive: 40           // hard cap on total active minions on map
+    maxActive: 100           // hard cap on total active minions on map
   },
 
   minionTemplates: {
     melee: {
-      baseHp: 500, // Increased for ~4 tower hits
+      baseHp: 550, // Increased for ~3 tower hits (was 500)
       hpPerInterval: 25,
       baseAd: 20,
       adPerInterval: 2,
@@ -23,7 +23,7 @@ export const Balance = {
       moveSpeed: 6.0,
     },
     caster: {
-      baseHp: 300, // Increased for ~2 tower hits
+      baseHp: 320, // Increased for durability (was 300)
       hpPerInterval: 15,
       baseAd: 26,
       adPerInterval: 3,

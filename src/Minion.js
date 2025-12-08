@@ -166,67 +166,41 @@ export class Minion {
         if (this.target && distToTarget <= this.aggroRange + targetRadius) {
             if (distToTarget <= engageRange && this.spawnGrace <= 0) {
                 if (this.attackCooldown <= 0) {
-                    this.attack(this.target, game);
-                    this.attackCooldown = 1 / this.stats.attackSpeed;
+                    // Add small random delay to first attack to prevent synchronized alpha strikes
+                    if (!this._hasAttacked) {
+                        this.attackCooldown = Math.random() * 0.3;
+                        this._hasAttacked = true;
+                    } else {
+                        this.attack(this.target, game);
+                        // Add slight variance to attack speed (±5%) to prevent permanent sync
+                        const variance = 0.95 + Math.random() * 0.1;
+                        this.attackCooldown = (1 / this.stats.attackSpeed) * variance;
+                    }
                 }
             } else {
                 this.moveTowards(targetPos, delta, game);
             }
         } else {
-            // Move along path (ignore distant targets to stay in lane)
+            // ... (rest of movement logic)
             if (this.currentPathIndex < this.path.length) {
                 const waypoint = this.path[this.currentPathIndex];
-
-                // XZ Distance check
+                // ...
                 const dx = this.group.position.x - waypoint.x;
                 const dz = this.group.position.z - waypoint.z;
                 const distSq = dx * dx + dz * dz;
 
-                if (distSq < 9.0) { // Looser radius for smoother progression
+                if (distSq < 9.0) {
                     this.currentPathIndex++;
                 } else {
                     this.moveTowards(waypoint, delta, game);
                 }
             } else if (this.target) {
-                // End of path, free chase
                 this.moveTowards(targetPos, delta, game);
             }
         }
-
-        // Aggro decay
-        if (this.aggroTimer > 0) {
-            this.aggroTimer -= delta;
-            if (this.aggroTimer <= 0) {
-                this.aggroTarget = null;
-            }
-        }
-
-        // Stuck Resolver
-        const nowFlat = new THREE.Vector3(this.group.position.x, 0, this.group.position.z);
-        const moved = nowFlat.distanceTo(this._lastFlat);
-        if (moved < 0.02 * delta * 60) {
-            this._stuckTime += delta;
-        } else {
-            this._stuckTime = 0;
-            this._lastFlat.copy(nowFlat);
-        }
-
-        if (this._stuckTime > 1.0) {
-            if (!this.target && this.currentPathIndex < this.path.length) {
-                this.currentPathIndex++;
-            }
-            // Nudge
-            this.group.position.x += (Math.random() - 0.5) * 0.5;
-            this.group.position.z += (Math.random() - 0.5) * 0.5;
-            this._stuckTime = 0;
-        }
     }
 
-    applyBurn(dps, duration) {
-        // Refresh burn with higher DPS and longer duration
-        this.burnDps = Math.max(this.burnDps || 0, dps || 0);
-        this.burnTimer = Math.max(this.burnTimer || 0, duration || 0);
-    }
+    // ...
 
     moveTowards(targetPos, delta, game) {
         const currentPos = this.group.position.clone();
@@ -236,7 +210,7 @@ export class Minion {
         direction.y = 0;
         direction.normalize();
 
-        // 2. Separation (Avoid crowding) — prefer separating from allies strongly, enemies lightly
+        // 2. Separation (Avoid crowding)
         const separation = new THREE.Vector3();
         let wsum = 0;
         if (game && game.minions) {
@@ -247,10 +221,12 @@ export class Minion {
                 const dz = currentPos.z - other.group.position.z;
                 const distSq = dx * dx + dz * dz;
 
-                if (distSq < 9.0) { // 3.0 squared
+                // Radius must be smaller than attack range (2.0) to allow engagement
+                if (distSq < 3.24) { // 1.8 radius squared
                     const dist = Math.sqrt(distSq);
                     const push = new THREE.Vector3(dx, 0, dz);
-                    const weight = other.team === this.team ? 1.0 : 0.6; // push on enemies more than before
+                    // Push lightly against enemies to allow "clinch", harder against allies to spread out
+                    const weight = other.team === this.team ? 1.0 : 0.5;
                     push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.15, dist));
                     separation.add(push);
                     wsum += weight;
@@ -260,7 +236,7 @@ export class Minion {
 
         if (wsum > 0) {
             separation.divideScalar(wsum);
-            direction.addScaledVector(separation, 2.6).normalize(); // stronger separation
+            direction.addScaledVector(separation, 1.2).normalize(); // Reduced force
         }
 
         const moveDist = this.stats.moveSpeed * (this.slowMult ?? 1.0) * delta;

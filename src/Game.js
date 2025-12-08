@@ -600,22 +600,48 @@ export class Game {
         this.vfx.update(delta);
         this.waveManager.update(delta, this.gameTime);
 
-        // Update Minions and prune dead/inactive to avoid stacking and perf issues
-        for (let i = this.minions.length - 1; i >= 0; i--) {
+        // Update Minions and prune dead/inactive
+        // Alternate iteration order to prevent "First Strike" bias (Red winning due to backward loop)
+        const updateMinion = (i) => {
             const minion = this.minions[i];
             if (!minion || minion.stats?.dead || !minion.active) {
                 this.minions.splice(i, 1);
-                continue;
+                return true; // removed
             }
-            const enemies = [
-                ...this.minions.filter(m => m.team !== minion.team && m !== minion),
-                ...this.map.towers.filter(t => t.team !== minion.team),
-                ...this.map.nexuses.filter(n => n.team !== minion.team)
-            ];
-
-            if (this.champion.team !== minion.team) enemies.push(this.champion);
+            const enemies = [];
+            // Optimization: Build enemy list once per frame? No, relative to minion.
+            // But we can filter efficiently.
+            if (this.minions) {
+                for (const m of this.minions) {
+                    if (m.team !== minion.team && m !== minion) enemies.push(m);
+                }
+            }
+            if (this.map.towers) {
+                for (const t of this.map.towers) {
+                    if (t.team !== minion.team) enemies.push(t);
+                }
+            }
+            if (this.map.nexuses) {
+                for (const n of this.map.nexuses) {
+                    if (n.team !== minion.team) enemies.push(n);
+                }
+            }
+            if (this.champion && this.champion.team !== minion.team) enemies.push(this.champion);
 
             minion.update(delta, enemies, this);
+            return false;
+        };
+
+        if (this.frameCount % 2 === 0) {
+            // Forward
+            for (let i = 0; i < this.minions.length; i++) {
+                if (updateMinion(i)) i--;
+            }
+        } else {
+            // Backward
+            for (let i = this.minions.length - 1; i >= 0; i--) {
+                updateMinion(i);
+            }
         }
 
         // Update Towers
