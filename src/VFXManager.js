@@ -385,4 +385,25 @@ export class VFXManager {
         this.floatTexts.push(floater);
         return floater;
     }
+
+    dispose() {
+        // Remove all particles
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            try { this.scene.remove(p.mesh); } catch {}
+            try { p.mesh.geometry?.dispose(); } catch {}
+            try { p.mesh.material?.dispose(); } catch {}
+        }
+        this.particles.length = 0;
+        // Remove overlay
+        if (this.overlay && this.overlay.parentNode) {
+            try { this.overlay.parentNode.removeChild(this.overlay); } catch {}
+        }
+        // Remove remaining float texts
+        for (let i = this.floatTexts.length - 1; i >= 0; i--) {
+            const f = this.floatTexts[i];
+            try { if (f.el && f.el.parentNode) f.el.parentNode.removeChild(f.el); } catch {}
+        }
+        this.floatTexts.length = 0;
+    }
 }

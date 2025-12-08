@@ -68,10 +68,9 @@ export class Minion {
         // Visuals (Shared Geometry, Cloned Material for independent HitFlash)
         const assets = MinionAssets.get(type, team);
         this.mesh = new THREE.Mesh(assets.geometry, assets.material.clone());
-        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
-        const enableShadows = !(PERF && PERF.enabled);
-        this.mesh.castShadow = enableShadows;
-        this.mesh.receiveShadow = enableShadows;
+        // Minions do not cast/receive shadows by default to reduce casters cost
+        this.mesh.castShadow = false;
+        this.mesh.receiveShadow = false;
 
         // Enable Bloom Layer for Minions
         this.mesh.layers.enable(1);

@@ -227,11 +227,8 @@ export class Tower {
         });
         this.crystal = new THREE.Mesh(crystalGeo, crystalMat);
         this.crystal.position.y = 14;
-        {
-            const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
-            const enableShadows = !(PERF && PERF.enabled);
-            this.crystal.castShadow = enableShadows;
-        }
+        // Do not cast/receive shadows for crystal to reduce casters
+        this.crystal.castShadow = false;
         this.crystal.layers.enable(1); // Bloom
         this.group.add(this.crystal);
 
@@ -267,12 +264,9 @@ export class Tower {
             // Rotation: Face outward
             plate.lookAt(0, 6, 0);
 
-            {
-                const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
-                const enableShadows = !(PERF && PERF.enabled);
-                plate.castShadow = enableShadows;
-                plate.receiveShadow = enableShadows;
-            }
+            // Plates do not cast/receive shadows
+            plate.castShadow = false;
+            plate.receiveShadow = false;
 
             // Add outline to plate
             const plateLine = new THREE.LineSegments(plateEdges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3 }));

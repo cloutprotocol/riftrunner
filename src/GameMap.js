@@ -10,6 +10,8 @@ export class GameMap {
         this.obstacles = [];
         this.towers = [];
         this.nexuses = [];
+        this.traffic = null; // filled in createTraffic
+        this.billboards = [];
         this.createMap();
     }
 
@@ -356,7 +358,7 @@ export class GameMap {
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(x, 7.5, z);
         mesh.rotation.y = Math.PI / 4; // Diamond
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
 
@@ -381,7 +383,7 @@ export class GameMap {
     createObstacle(geometry, x, y, z, material) {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(x, y, z);
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
 
@@ -392,7 +394,7 @@ export class GameMap {
     createVisual(geometry, x, y, z, material) {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(x, y, z);
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
     }
@@ -485,7 +487,7 @@ export class GameMap {
         });
 
         mesh.instanceColor.needsUpdate = true;
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
     }
@@ -536,6 +538,7 @@ export class GameMap {
         mesh.lookAt(0, 60, 0);
         mesh.layers.enable(1); // Bloom
         this.scene.add(mesh);
+        this.billboards.push(mesh);
     }
 
     createTraffic() {

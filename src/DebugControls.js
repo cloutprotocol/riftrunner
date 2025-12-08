@@ -37,8 +37,15 @@ export class DebugControls {
             window.RIFT_PERF.disablePost = !v;
             this.game.applyPerfSettings();
         });
+        // Smart combo: avoid strong Bloom + God Rays together
         fPost.add(postParams, 'bloomEnabled').name('Enable Bloom').onChange((v) => {
             if (this.game._bloomPass) this.game._bloomPass.enabled = v;
+            if (v && this.game._godRaysPass && this.game._godRaysPass.enabled) {
+                // soften bloom when god rays enabled
+                const ns = Math.min( postParams.bloomStrength, 0.9 );
+                window.RIFT_PERF.bloomStrength = ns;
+                if (this.game._bloomPass) this.game._bloomPass.strength = ns;
+            }
         });
         fPost.add(postParams, 'bloomStrength', 0.0, 2.5, 0.01).onChange((v) => {
             window.RIFT_PERF.bloomStrength = v; if (this.game._bloomPass) this.game._bloomPass.strength = v;
@@ -57,6 +64,12 @@ export class DebugControls {
         });
         fPost.add(postParams, 'godRaysEnabled').name('God Rays').onChange((v) => {
             if (this.game._godRaysPass) this.game._godRaysPass.enabled = v;
+            if (v && this.game._bloomPass && this.game._bloomPass.enabled) {
+                // auto-trim bloom when rays enabled
+                const ns = Math.min( window.RIFT_PERF.bloomStrength ?? 1.2, 0.9 );
+                window.RIFT_PERF.bloomStrength = ns;
+                this.game._bloomPass.strength = ns;
+            }
         });
         fPost.add(postParams, 'godRaysIntensity', 0.0, 2.0, 0.01).name('Rays Intensity').onChange((v) => {
             if (this.game._godRaysPass && this.game._godRaysPass.godrayCombineUniforms) {
@@ -140,6 +153,7 @@ export class DebugControls {
         const fPresets = g.addFolder('Presets');
         const api = {
             cinematic: () => this.applyPreset('cinematic'),
+            cinematicPlus: () => this.applyPreset('cinematicPlus'),
             balanced: () => this.applyPreset('balanced'),
             maxfps: () => this.applyPreset('maxfps'),
             save: () => this.saveToStorage(),
@@ -147,6 +161,7 @@ export class DebugControls {
             reset: () => this.resetDefaults()
         };
         fPresets.add(api, 'cinematic').name('Cinematic');
+        fPresets.add(api, 'cinematicPlus').name('Cinematic+');
         fPresets.add(api, 'balanced').name('Balanced');
         fPresets.add(api, 'maxfps').name('Max FPS');
         fPresets.add(api, 'save').name('Save');
@@ -180,6 +195,29 @@ export class DebugControls {
                 disableTrafficSpotlights: false,
                 disablePost: false,
                 bloomStrength: 1.2,
+                bloomRadius: 0.35,
+                bloomThreshold: 0.0,
+                bloomMixStrength: 0.8,
+                trailModulo: 1,
+                maxParticles: 2000
+            });
+            if (fog) { fog.density = 0.0012; fog.color.set('#000511'); }
+            this.game.renderer.toneMappingExposure = 1.1;
+            if (this.game._bloomPass) this.game._bloomPass.enabled = true;
+            // Keep god rays disabled by default for cinematic preset (can enable manually)
+            if (this.game._godRaysPass) this.game._godRaysPass.enabled = false;
+            setGodRaysIntensity(0.5);
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.8;
+        } else if (name === 'cinematicPlus') {
+            Object.assign(PERF, {
+                enabled: false,
+                dpr: 2.0,
+                shadowMapSize: 2048,
+                shadowType: 'PCFSoft',
+                disableProjectileLights: false,
+                disableTrafficSpotlights: false,
+                disablePost: false,
+                bloomStrength: 1.1,
                 bloomRadius: 0.35,
                 bloomThreshold: 0.0,
                 bloomMixStrength: 0.8,

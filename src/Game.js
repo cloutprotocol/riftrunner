@@ -65,9 +65,9 @@ export class Game {
             dpr: 2.0,
             shadowMapSize: 2048,
             shadowType: 'PCFSoft', // 'PCF' | 'PCFSoft'
-            disableProjectileLights: false,
-            disableTrafficSpotlights: false,
-            disablePost: false,
+            disableProjectileLights: true,
+            disableTrafficSpotlights: true,
+            disablePost: true,
             bloomStrength: 1.2,
             bloomRadius: 0.35,
             bloomMixStrength: 0.8,
@@ -207,86 +207,69 @@ export class Game {
         this.bloomLayer.set(this.BLOOM_SCENE);
         this.darkMaterial = new THREE.MeshBasicMaterial({ color: 'black' });
         this.materials = {};
+        if (!window.RIFT_PERF.disablePost) {
+            const renderScene = new RenderPass(this.scene, this.camera.instance);
 
-        const renderScene = new RenderPass(this.scene, this.camera.instance);
+            // 1. Bloom Composer (Renders glowing objects only)
+            const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), window.RIFT_PERF.bloomStrength, 0.4, 0.85);
+            bloomPass.threshold = window.RIFT_PERF.bloomThreshold ?? 0;
+            bloomPass.strength = window.RIFT_PERF.bloomStrength;
+            bloomPass.radius = window.RIFT_PERF.bloomRadius;
 
-        // 1. Bloom Composer (Renders glowing objects only)
-        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), window.RIFT_PERF.bloomStrength, 0.4, 0.85);
-        bloomPass.threshold = 0;
-        bloomPass.strength = window.RIFT_PERF.bloomStrength; // reference perf-config
-        bloomPass.radius = window.RIFT_PERF.bloomRadius;
+            this.bloomComposer = new EffectComposer(this.renderer);
+            this.bloomComposer.renderToScreen = false;
+            this.bloomComposer.addPass(renderScene);
+            this.bloomComposer.addPass(bloomPass);
+            this._bloomPass = bloomPass;
 
-        this.bloomComposer = new EffectComposer(this.renderer);
-        this.bloomComposer.renderToScreen = false;
-        this.bloomComposer.addPass(renderScene);
-        this.bloomComposer.addPass(bloomPass);
-        this._bloomPass = bloomPass;
+            // 2. Final Composer (Mixes Scene + GodRays + Bloom)
+            this.finalComposer = new EffectComposer(this.renderer);
+            this.finalComposer.addPass(renderScene);
 
-        // 2. Final Composer (Mixes Scene + GodRays + Bloom)
-        this.finalComposer = new EffectComposer(this.renderer);
-        this.finalComposer.addPass(renderScene);
+            // God Rays
+            const sunPos = new THREE.Vector3(100, 300, 100);
+            const sunGeo = new THREE.SphereGeometry(60, 64, 64);
+            const sunMat = new THREE.MeshStandardMaterial({ color: 0xaaccff, emissive: 0x5588ff, emissiveIntensity: 1.0, roughness: 0.5 });
+            const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+            sunMesh.position.copy(sunPos);
+            sunMesh.layers.enable(1);
+            this.scene.add(sunMesh);
+            this._sunMeshRef = sunMesh;
 
-        // God Rays
-        // Sun position in world space (matches dirLight position)
-        const sunPos = new THREE.Vector3(100, 300, 100);
+            const godRaysPass = new GodRaysPass(this.scene, this.camera.instance, sunPos, { bgColor: 0x000511, sunColor: 0xaaccff, intensity: 0.2 });
+            this.finalComposer.addPass(godRaysPass);
+            this._godRaysPass = godRaysPass;
 
-        // Add Visible Planet for God Rays (Nearby Planet)
-        const sunGeo = new THREE.SphereGeometry(60, 64, 64);
-        const sunMat = new THREE.MeshStandardMaterial({
-            color: 0xaaccff, // Pale Blue
-            emissive: 0x5588ff,
-            emissiveIntensity: 1.0,
-            roughness: 0.5
-        });
-        const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-        sunMesh.position.copy(sunPos);
-        sunMesh.layers.enable(1); // Bloom it too!
-        this.scene.add(sunMesh);
+            // Mix Pass (Combines Final Scene with Bloom Texture)
+            const mixPass = new ShaderPass(
+                new THREE.ShaderMaterial({
+                    uniforms: {
+                        baseTexture: { value: null },
+                        bloomTexture: { value: this.bloomComposer.renderTarget2.texture },
+                        bloomStrength: { value: window.RIFT_PERF.bloomMixStrength }
+                    },
+                    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
+                    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; varying vec2 vUv; void main(){ gl_FragColor=(texture2D(baseTexture,vUv)+texture2D(bloomTexture,vUv)*bloomStrength); }`,
+                    defines: {}
+                }), 'baseTexture'
+            );
+            mixPass.needsSwap = true;
+            this.finalComposer.addPass(mixPass);
+            this._mixPass = mixPass;
 
-        const godRaysPass = new GodRaysPass(this.scene, this.camera.instance, sunPos, {
-            bgColor: 0x000511,
-            sunColor: 0xaaccff, // Match planet color
-            intensity: 0.5 // Softer rays
-        });
-        this.finalComposer.addPass(godRaysPass);
-        this._godRaysPass = godRaysPass;
+            const outputPass = new OutputPass();
+            this.finalComposer.addPass(outputPass);
 
-        // Mix Pass (Combines Final Scene with Bloom Texture)
-        const mixPass = new ShaderPass(
-            new THREE.ShaderMaterial({
-                uniforms: {
-                    baseTexture: { value: null },
-                    bloomTexture: { value: this.bloomComposer.renderTarget2.texture },
-                    bloomStrength: { value: window.RIFT_PERF.bloomMixStrength } // Adjust mixing strength
-                },
-                vertexShader: `
-                    varying vec2 vUv;
-                    void main() {
-                        vUv = uv;
-                        gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-                    }
-                `,
-                fragmentShader: `
-                    uniform sampler2D baseTexture;
-                    uniform sampler2D bloomTexture;
-                    uniform float bloomStrength;
-                    varying vec2 vUv;
-                    void main() {
-                        gl_FragColor = ( texture2D( baseTexture, vUv ) + texture2D( bloomTexture, vUv ) * bloomStrength );
-                    }
-                `,
-                defines: {}
-            }), 'baseTexture'
-        );
-        mixPass.needsSwap = true;
-        this.finalComposer.addPass(mixPass);
-        this._mixPass = mixPass;
-
-        const outputPass = new OutputPass();
-        this.finalComposer.addPass(outputPass);
-
-        // Store composer reference for resize (we'll resize both)
-        this.composer = this.finalComposer; // kept for compatibility
+            // Store composer reference for resize (we'll resize both)
+            this.composer = this.finalComposer; // kept for compatibility
+        } else {
+            this.bloomComposer = null;
+            this.finalComposer = null;
+            this._bloomPass = null;
+            this._godRaysPass = null;
+            this._mixPass = null;
+            this._sunMeshRef = null;
+        }
 
         this.waveManager = new WaveManager(this);
 
@@ -322,17 +305,15 @@ export class Game {
         this.performanceMode = !!window.RIFT_PERF.enabled;
 
         // Keyboard toggle for Performance Mode
-        window.addEventListener('keydown', (e) => {
-            if (e.code === 'KeyP') {
-                this.togglePerformanceMode();
-            }
-        });
+        this._onKeydown = (e) => { if (e.code === 'KeyP') this.togglePerformanceMode(); };
+        window.addEventListener('keydown', this._onKeydown);
 
         // Resize Handler
-        window.addEventListener('resize', () => this.onWindowResize());
+        this._onResize = () => this.onWindowResize();
+        window.addEventListener('resize', this._onResize);
 
-        // Ensure initial performance settings applied
-        this.applyPerformanceMode(this.performanceMode);
+        // Ensure initial settings applied without overriding defaults
+        this.applyPerfSettings();
 
         // Debug controls (lil-gui). Press 'G' to toggle visibility.
         this.debug = new DebugControls(this);
@@ -565,12 +546,52 @@ export class Game {
         if (this.fpsDiv && this.fpsDiv.parentNode) this.fpsDiv.parentNode.removeChild(this.fpsDiv);
         if (this.gameOverDiv && this.gameOverDiv.parentNode) this.gameOverDiv.parentNode.removeChild(this.gameOverDiv);
 
+        // Remove listeners
+        if (this._onResize) { window.removeEventListener('resize', this._onResize); this._onResize = null; }
+        if (this._onKeydown) { window.removeEventListener('keydown', this._onKeydown); this._onKeydown = null; }
+
+        // Dispose debug gui
+        if (this.debug && this.debug.gui && typeof this.debug.gui.destroy === 'function') {
+            try { this.debug.gui.destroy(); } catch {}
+        }
+
+        // Dispose VFX overlay and particles
+        if (this.vfx && typeof this.vfx.dispose === 'function') {
+            this.vfx.dispose();
+        }
+
+        // Dispose post chain render targets and helper sun mesh
+        if (this.finalComposer || this.bloomComposer) {
+            if (this._sunMeshRef) {
+                this.scene.remove(this._sunMeshRef);
+                try { this._sunMeshRef.geometry.dispose(); } catch {}
+                try { this._sunMeshRef.material.dispose(); } catch {}
+                this._sunMeshRef = null;
+            }
+            const disposeComposer = (comp) => {
+                if (!comp) return;
+                try { if (comp.renderTarget1) comp.renderTarget1.dispose(); } catch {}
+                try { if (comp.renderTarget2) comp.renderTarget2.dispose(); } catch {}
+            };
+            disposeComposer(this.bloomComposer);
+            disposeComposer(this.finalComposer);
+            this.bloomComposer = null;
+            this.finalComposer = null;
+        }
+
         // Note: We do NOT dispose the renderer if it was passed in options, 
         // but if we created it, we might want to. 
         // For DemoMode, we reuse the renderer, so we just clear the scene.
 
         // Dispose scene objects?
         // This is a simplified dispose. Real app needs thorough cleanup.
+        // Dispose starfield
+        if (this._starMeshRef) {
+            this.scene.remove(this._starMeshRef);
+            try { this._starMeshRef.geometry.dispose(); } catch {}
+            try { this._starMeshRef.material.dispose(); } catch {}
+            this._starMeshRef = null;
+        }
         this.scene.clear();
     }
 
@@ -625,6 +646,76 @@ export class Game {
                 if (p && p.light) p.light.visible = !(PERF.disableProjectileLights);
             }
         }
+
+        // Lazy build or dispose post chain depending on flag
+        if (!PERF.disablePost && (!this.finalComposer || !this.bloomComposer)) {
+            this.initPostChain();
+        } else if (PERF.disablePost && (this.finalComposer || this.bloomComposer)) {
+            // Dispose to free memory
+            if (this._sunMeshRef) {
+                this.scene.remove(this._sunMeshRef);
+                if (this._sunMeshRef.geometry) this._sunMeshRef.geometry.dispose();
+                if (this._sunMeshRef.material) this._sunMeshRef.material.dispose();
+                this._sunMeshRef = null;
+            }
+            const disposeComposer = (comp) => {
+                if (!comp) return;
+                if (comp.renderTarget1) comp.renderTarget1.dispose();
+                if (comp.renderTarget2) comp.renderTarget2.dispose();
+            };
+            disposeComposer(this.bloomComposer);
+            disposeComposer(this.finalComposer);
+            this.bloomComposer = null;
+            this.finalComposer = null;
+            this._bloomPass = null;
+            this._godRaysPass = null;
+            this._mixPass = null;
+        }
+    }
+
+    initPostChain() {
+        const renderScene = new RenderPass(this.scene, this.camera.instance);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), window.RIFT_PERF.bloomStrength, 0.4, 0.85);
+        bloomPass.threshold = window.RIFT_PERF.bloomThreshold ?? 0;
+        bloomPass.strength = window.RIFT_PERF.bloomStrength;
+        bloomPass.radius = window.RIFT_PERF.bloomRadius;
+        this.bloomComposer = new EffectComposer(this.renderer);
+        this.bloomComposer.renderToScreen = false;
+        this.bloomComposer.addPass(renderScene);
+        this.bloomComposer.addPass(bloomPass);
+        this._bloomPass = bloomPass;
+
+        this.finalComposer = new EffectComposer(this.renderer);
+        this.finalComposer.addPass(renderScene);
+
+        const sunPos = new THREE.Vector3(100, 300, 100);
+        const sunGeo = new THREE.SphereGeometry(60, 64, 64);
+        const sunMat = new THREE.MeshStandardMaterial({ color: 0xaaccff, emissive: 0x5588ff, emissiveIntensity: 1.0, roughness: 0.5 });
+        const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+        sunMesh.position.copy(sunPos);
+        sunMesh.layers.enable(1);
+        this.scene.add(sunMesh);
+        this._sunMeshRef = sunMesh;
+
+        const godRaysPass = new GodRaysPass(this.scene, this.camera.instance, sunPos, { bgColor: 0x000511, sunColor: 0xaaccff, intensity: 0.2 });
+        godRaysPass.enabled = false; // disabled by default; enable via GUI if desired
+        this.finalComposer.addPass(godRaysPass);
+        this._godRaysPass = godRaysPass;
+
+        const mixPass = new ShaderPass(
+            new THREE.ShaderMaterial({
+                uniforms: { baseTexture: { value: null }, bloomTexture: { value: this.bloomComposer.renderTarget2.texture }, bloomStrength: { value: window.RIFT_PERF.bloomMixStrength } },
+                vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
+                fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; varying vec2 vUv; void main(){ gl_FragColor=( texture2D(baseTexture,vUv)+texture2D(bloomTexture,vUv)*bloomStrength ); }`,
+                defines: {}
+            }), 'baseTexture'
+        );
+        mixPass.needsSwap = true;
+        this.finalComposer.addPass(mixPass);
+        this._mixPass = mixPass;
+        const outputPass = new OutputPass();
+        this.finalComposer.addPass(outputPass);
+        this.composer = this.finalComposer;
     }
 
     gameOver(winner) {
@@ -695,6 +786,7 @@ export class Game {
 
         const starMesh = new THREE.Points(starsGeometry, starsMaterial);
         this.scene.add(starMesh);
+        this._starMeshRef = starMesh;
     }
 
     togglePerformanceMode() {
