@@ -304,7 +304,7 @@ export class Tower {
         const crystalMat = new THREE.MeshStandardMaterial({
             color: this.color,
             emissive: this.color,
-            emissiveIntensity: 3.0,
+            emissiveIntensity: this.team === 'red' ? 8.0 : 6.0,
             roughness: 0.1,
             metalness: 0.9
         });
@@ -312,11 +312,11 @@ export class Tower {
         this.crystal.position.y = 14;
         // Do not cast/receive shadows for crystal to reduce casters
         this.crystal.castShadow = false;
-        this.crystal.layers.enable(1); // Bloom
+        this.crystal.layers.enable(1); // Bloom layer
         this.group.add(this.crystal);
 
         // Crystal Light (Glow) — optional for performance
-        this.crystalLight = new THREE.PointLight(this.color, 2.0, 15);
+        this.crystalLight = new THREE.PointLight(this.color, 3.0, 20); // Brighter light, wider range
         this.crystalLight.position.set(0, 0, 0);
         const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
         if (!(PERF && PERF.disableTowerPointLights)) {
