@@ -87,7 +87,7 @@ export class Game {
             ssaoMinDistance: 0.014,
             ssaoMaxDistance: 0.36,
             // Optional: disable anamorphic flares in gameplay for stability
-            disableAnamorphic: true,
+            disableAnamorphic: false,
             disableProjectileLights: true,
             disableTrafficSpotlights: true,
             disableTrafficPointLights: true,
@@ -413,7 +413,7 @@ export class Game {
     // External API to update billboard score on the sign
     setScore(blue, red) {
         if (this.map && typeof this.map.setBillboardScore === 'function') {
-            this.map.setBillboardScore(blue|0, red|0);
+            this.map.setBillboardScore(blue | 0, red | 0);
         }
     }
 
@@ -421,7 +421,7 @@ export class Game {
         try {
             // Compile programs for current scene/camera to avoid first-frame jank
             this.renderer.compile(this.scene, this.camera.instance);
-        } catch {}
+        } catch { }
         // Tiny async wait allows browser to batch compile
         await new Promise(r => setTimeout(r, 50));
         try {
@@ -432,7 +432,7 @@ export class Game {
             this.renderer.render(this.scene, this.camera.instance);
             window.RIFT_PERF.disablePost = prev;
             this.applyPerfSettings();
-        } catch {}
+        } catch { }
     }
 
     addProjectile(projectile) {

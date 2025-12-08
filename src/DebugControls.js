@@ -51,7 +51,7 @@ export class DebugControls {
             if (this.game._bloomPass) this.game._bloomPass.enabled = v;
             if (v && this.game._godRaysPass && this.game._godRaysPass.enabled) {
                 // soften bloom when god rays enabled
-                const ns = Math.min( postParams.bloomStrength, 0.9 );
+                const ns = Math.min(postParams.bloomStrength, 0.9);
                 window.RIFT_PERF.bloomStrength = ns;
                 if (this.game._bloomPass) this.game._bloomPass.strength = ns;
             }
@@ -81,7 +81,7 @@ export class DebugControls {
             if (this.game._godRaysPass) this.game._godRaysPass.enabled = v;
             if (v && this.game._bloomPass && this.game._bloomPass.enabled) {
                 // auto-trim bloom when rays enabled
-                const ns = Math.min( window.RIFT_PERF.bloomStrength ?? 1.2, 0.9 );
+                const ns = Math.min(window.RIFT_PERF.bloomStrength ?? 1.2, 0.9);
                 window.RIFT_PERF.bloomStrength = ns;
                 this.game._bloomPass.strength = ns;
             }
@@ -249,6 +249,17 @@ export class DebugControls {
         this.loadFromStorage(false);
         // Ensure GUI reflects runtime
         if (typeof g.controllersRecursive === 'function') g.controllersRecursive().forEach(c => c.updateDisplay());
+
+        // Auto-collapse for cleaner start
+        this.gui.close();
+        if (this.gui.folders) {
+            this.gui.folders.forEach(f => f.close());
+        }
+
+        // Mobile-specific width tweak
+        if (window.innerWidth < 768) {
+            this.gui.domElement.style.width = '260px';
+        }
     }
 
     // ----- Presets -----
