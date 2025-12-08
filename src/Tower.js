@@ -80,14 +80,24 @@ export class Tower {
 
         // Targeting Logic
         // Priority: 1. Current Target (Sticky), 2. Enemy Minions, 3. Enemy Champion
+        const getWorldPos = (unit) => {
+            if (!unit) return null;
+            if (unit.group) return unit.group.position.clone();
+            if (unit.mesh && unit.mesh.getWorldPosition) return unit.mesh.getWorldPosition(new THREE.Vector3());
+            if (unit.position && unit.position.isVector3) return unit.position.clone();
+            return null;
+        };
 
         // 1. Validate Current Target
         if (this.target) {
             const isDead = this.target.stats?.dead;
-            const pos = this.target.mesh ? this.target.mesh.position : this.target.position;
+            const pos = getWorldPos(this.target) || this.position;
             const dist = this.position.distanceTo(pos);
 
-            if (isDead || dist > this.range || !this.target.active) {
+            const hasActiveFlag = typeof this.target.active === 'boolean';
+            const inactive = hasActiveFlag ? !this.target.active : false;
+
+            if (isDead || dist > this.range || inactive) {
                 this.target = null;
             }
         }
@@ -101,7 +111,9 @@ export class Tower {
             if (game.minions) {
                 for (const minion of game.minions) {
                     if (minion.team !== this.team && !minion.stats.dead) {
-                        const dist = this.position.distanceTo(minion.mesh.position);
+                        const mpos = getWorldPos(minion);
+                        if (!mpos) continue;
+                        const dist = this.position.distanceTo(mpos);
                         if (dist <= this.range && dist < minMinionDist) {
                             minMinionDist = dist;
                             closestMinion = minion;
@@ -116,7 +128,8 @@ export class Tower {
                 // Check Champion
                 // Ensure champion exists, is enemy, is alive, and is in range
                 if (champion && champion.mesh && champion.team !== this.team && !champion.stats?.dead) {
-                    const dist = this.position.distanceTo(champion.mesh.position);
+                    const cpos = getWorldPos(champion) || champion.mesh.position;
+                    const dist = this.position.distanceTo(cpos);
                     if (dist <= this.range) {
                         this.target = champion;
                     }
@@ -130,8 +143,9 @@ export class Tower {
             // Target Acquired
             this.laser.visible = true;
 
-            // Update Laser position
-            const localTargetPos = (target.mesh ? target.mesh.position : target.position).clone().sub(this.position);
+            // Update Laser position (convert target world pos to tower-local)
+            const tpos = getWorldPos(target) || this.position;
+            const localTargetPos = tpos.clone().sub(this.position);
             const positions = this.laser.geometry.attributes.position.array;
             positions[3] = localTargetPos.x;
             positions[4] = localTargetPos.y;

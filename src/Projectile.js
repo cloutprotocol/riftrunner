@@ -147,15 +147,24 @@ export class Projectile {
             // Hit Flash
             this.game.vfx.createHitFlash(unit.mesh || unit, 0xff0000, 0.1);
 
-            // Explosion
-            this.game.vfx.createExplosion(this.position, this.color);
+            // Explosion (smaller voxels)
+            this.game.vfx.createExplosion(this.position, this.color, 0.25);
+
+            // Ground Impact for Tower shots
+            const isSourceStructure = this.source && (this.source.constructor.name === 'Tower' || this.source.constructor.name === 'Nexus');
+            if (isSourceStructure) {
+                // Find ground position (y=0 approx)
+                const groundPos = this.position.clone();
+                groundPos.y = 0.1;
+                this.game.vfx.createGroundImpact(groundPos, this.color, 2.5);
+            }
 
             // Camera Shake (Only for player involved hits or structure hits)
             const isPlayerSource = this.source === this.game.champion;
             const isPlayerTarget = unit === this.game.champion;
-            const isStructure = unit.constructor?.name === 'Tower' || unit.constructor?.name === 'Nexus';
+            const isTargetStructure = unit.constructor?.name === 'Tower' || unit.constructor?.name === 'Nexus';
 
-            if (isPlayerSource || isPlayerTarget || isStructure) {
+            if (isPlayerSource || isPlayerTarget || isTargetStructure || isSourceStructure) {
                 this.game.camera.shake(0.2, 0.15);
             }
         }
@@ -184,7 +193,7 @@ export class Projectile {
 
     getUnitPosition(unit) {
         if (unit.group) return unit.group.position;
-        if (unit.mesh) return unit.mesh.position;
+        if (unit.mesh && unit.mesh.getWorldPosition) return unit.mesh.getWorldPosition(new THREE.Vector3());
         return unit.position;
     }
 

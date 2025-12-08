@@ -48,7 +48,7 @@ export class GUI {
         const text = document.createElement('h1');
         text.innerText = 'YOU DIED';
         text.style.color = '#ff0000';
-        text.style.fontFamily = 'serif'; // Dark Souls vibe
+        text.style.fontFamily = '"Jura", sans-serif'; // Dark Souls vibe
         text.style.fontSize = '5rem';
         text.style.textShadow = '0 0 10px #000';
         text.style.margin = '0';
@@ -57,7 +57,7 @@ export class GUI {
         this.respawnTimerText = document.createElement('h2');
         this.respawnTimerText.innerText = 'Respawn in 5...';
         this.respawnTimerText.style.color = '#cccccc';
-        this.respawnTimerText.style.fontFamily = 'monospace';
+        this.respawnTimerText.style.fontFamily = '"Jura", sans-serif';
         this.respawnTimerText.style.fontSize = '2rem';
         this.respawnTimerText.style.marginTop = '20px';
         this.deathScreen.appendChild(this.respawnTimerText);

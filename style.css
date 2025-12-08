@@ -8,7 +8,7 @@ body {
   overflow: hidden;
   background-color: #111;
   color: white;
-  font-family: sans-serif;
+  font-family: "Jura", "Noto Sans", sans-serif;
 }
 
 #game-container {

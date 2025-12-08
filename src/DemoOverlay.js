@@ -8,19 +8,23 @@ export class DemoOverlay {
     createOverlayElement() {
         const div = document.createElement('div');
         div.style.position = 'absolute';
-        div.style.top = '20px';
-        div.style.right = '20px';
-        div.style.padding = '12px 16px';
-        div.style.borderRadius = '6px';
-        div.style.background = 'rgba(0, 0, 0, 0.6)';
+        div.style.top = '40px';
+        div.style.left = '50%';
+        div.style.transform = 'translateX(-50%)';
+        div.style.padding = '16px 32px';
+        div.style.borderRadius = '12px';
+        div.style.background = 'rgba(0, 0, 0, 0.7)';
         div.style.color = '#ffffff';
-        div.style.fontFamily = 'system-ui, sans-serif';
-        div.style.fontSize = '24px';
-        div.style.fontWeight = 'bold';
+        div.style.fontFamily = '"Jura", sans-serif';
+        div.style.fontSize = '48px';
+        div.style.fontWeight = '800';
+        div.style.letterSpacing = '2px';
         div.style.zIndex = '9999';
         div.style.pointerEvents = 'none'; // don't block clicks
-        div.style.border = '1px solid rgba(255, 255, 255, 0.2)';
-        div.style.boxShadow = '0 0 10px rgba(0, 0, 0, 0.5)';
+        div.style.border = '2px solid rgba(255, 255, 255, 0.1)';
+        div.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.6)';
+        div.style.textShadow = '0 2px 4px rgba(0,0,0,0.5)';
+        div.style.whiteSpace = 'nowrap';
 
         this.textSpan = document.createElement('span');
         div.appendChild(this.textSpan);

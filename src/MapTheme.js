@@ -14,12 +14,12 @@ export const MapTheme = {
 
     lighting: {
         sunColor: 0xffffff,
-        sunIntensity: 1.2,
+        sunIntensity: 1.5,
         hemiSky: 0x88bbff,
         hemiGround: 0x334433,
-        hemiIntensity: 0.6,
+        hemiIntensity: 0.8,
         ambientColor: 0x404040,
-        ambientIntensity: 0.2
+        ambientIntensity: 0.5
     },
 
     // Filled in below after we create the gradientMap

@@ -56,12 +56,15 @@ export class VFXManager {
         });
     }
 
-    createExplosion(position, color) {
+    createExplosion(position, color, size = 0.5) {
         const count = 20;
+        // Create a temporary geometry for this burst if size differs from default
+        // Optimization: For now just scale the mesh
         for (let i = 0; i < count; i++) {
             const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
             particle.material.color.setHex(color);
             particle.position.copy(position);
+            particle.scale.setScalar(size); // Apply size scaling
 
             // Random velocity
             const velocity = new THREE.Vector3(
@@ -77,6 +80,46 @@ export class VFXManager {
                 life: 0.8 + Math.random() * 0.4,
                 maxLife: 1.0,
                 velocity: velocity
+            });
+        }
+    }
+
+    createGroundImpact(position, color, radius = 2.0) {
+        // Shockwave ring
+        this.createCastRing(position, radius, color, 0.4);
+
+        // Debris / Dust
+        const count = 8;
+        for (let i = 0; i < count; i++) {
+            const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
+            particle.material.color.setHex(color);
+            // Start at ground level
+            particle.position.copy(position);
+            particle.position.y += 0.1;
+
+            // Spread out
+            const angle = (i / count) * Math.PI * 2;
+            const dist = Math.random() * 1.0;
+            particle.position.x += Math.cos(angle) * dist;
+            particle.position.z += Math.sin(angle) * dist;
+
+            particle.scale.setScalar(0.3); // Small debris
+
+            // Upward velocity
+            const velocity = new THREE.Vector3(
+                Math.cos(angle) * 2,
+                3 + Math.random() * 2,
+                Math.sin(angle) * 2
+            );
+
+            this.scene.add(particle);
+
+            this.particles.push({
+                mesh: particle,
+                life: 0.6,
+                maxLife: 0.6,
+                velocity: velocity,
+                gravity: 9.8 // Apply gravity to debris
             });
         }
     }

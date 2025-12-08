@@ -61,7 +61,7 @@ export const Balance = {
     outer: {
       baseHp: 2500,
       hpPerMinute: 50,
-      baseAd: 150, // Increased to 150
+      baseAd: 250, // Increased to 250 for punchier hits
       adPerMinute: 8,
       baseArmor: 25,
       armorPerMinute: 1,

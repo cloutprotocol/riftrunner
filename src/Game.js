@@ -10,9 +10,14 @@ import { VFXManager } from './VFXManager.js';
 import { WaveManager } from './WaveManager.js';
 import { MapTheme } from './MapTheme.js';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 
 export class Game {
-    constructor() {
+    constructor(options = {}) {
         this.container = document.getElementById('game-container');
 
         // Scene Setup
@@ -21,19 +26,28 @@ export class Game {
         this.scene.fog = new THREE.FogExp2(MapTheme.colors.fog, 0.002);
 
         // Renderer Setup
-        this.renderer = new THREE.WebGLRenderer({
-            antialias: true,
-            powerPreference: "high-performance"
-        });
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        // Reduced exposure to prevent glare
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.1;
-        this.container.appendChild(this.renderer.domElement);
+        if (options.renderer) {
+            this.renderer = options.renderer;
+            // Ensure tone mapping is set if reusing renderer
+            this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+            this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            this.renderer.toneMappingExposure = 1.1;
+        } else {
+            this.renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                powerPreference: "high-performance"
+            });
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            this.renderer.shadowMap.enabled = true;
+            this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+            this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            this.renderer.toneMappingExposure = 1.1;
+            this.container.appendChild(this.renderer.domElement);
+        }
+
+        this.onGameOver = options.onGameOver; // Callback for external handling
 
         // Attack cursor overlay (follows mouse on attackable hover)
         this.attackCursorEl = document.createElement('div');
@@ -107,6 +121,20 @@ export class Game {
 
         this.scene.add(dirLight);
 
+        // Lens Flare
+        const textureLoader = new THREE.TextureLoader();
+        // Generate a simple flare texture
+        const flareTexture = this.createFlareTexture();
+        const lensflare = new Lensflare();
+        lensflare.addElement(new LensflareElement(flareTexture, 200, 0, new THREE.Color(0xffffff)));
+        lensflare.addElement(new LensflareElement(flareTexture, 60, 0.6));
+        lensflare.addElement(new LensflareElement(flareTexture, 70, 0.7));
+        lensflare.addElement(new LensflareElement(flareTexture, 120, 0.9));
+        lensflare.addElement(new LensflareElement(flareTexture, 70, 1.0));
+        dirLight.add(lensflare);
+
+
+
         // 3. Ambient (Fill)
         const ambientLight = new THREE.AmbientLight(
             MapTheme.lighting.ambientColor,
@@ -139,6 +167,21 @@ export class Game {
         // Provide camera to VFX for screen projection
         this.vfx.setCamera(this.camera.instance);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map, this);
+
+        // Post-Processing (Must be after camera)
+        this.composer = new EffectComposer(this.renderer);
+
+        const renderPass = new RenderPass(this.scene, this.camera.instance);
+        this.composer.addPass(renderPass);
+
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0.7; // Only very bright things glow
+        bloomPass.strength = 0.6;  // Moderate glow
+        bloomPass.radius = 0.5;
+        this.composer.addPass(bloomPass);
+
+        const outputPass = new OutputPass();
+        this.composer.addPass(outputPass);
 
         this.waveManager = new WaveManager(this);
 
@@ -289,6 +332,11 @@ export class Game {
 
     update() {
         const delta = this.clock.getDelta();
+        this.updateLogic(delta);
+        this.render();
+    }
+
+    updateLogic(delta) {
         this.gameTime += delta;
         const now = performance.now();
 
@@ -348,15 +396,37 @@ export class Game {
                 this.projectiles.splice(i, 1);
             }
         }
+    }
 
-        // Render
+    render() {
         this.renderer.render(this.scene, this.camera.instance);
+    }
+
+    dispose() {
+        // Stop the loop if it's running on this renderer
+        this.renderer.setAnimationLoop(null);
+
+        // Clean up DOM
+        if (this.attackCursorEl && this.attackCursorEl.parentNode) this.attackCursorEl.parentNode.removeChild(this.attackCursorEl);
+        if (this.fpsDiv && this.fpsDiv.parentNode) this.fpsDiv.parentNode.removeChild(this.fpsDiv);
+        if (this.gameOverDiv && this.gameOverDiv.parentNode) this.gameOverDiv.parentNode.removeChild(this.gameOverDiv);
+
+        // Note: We do NOT dispose the renderer if it was passed in options, 
+        // but if we created it, we might want to. 
+        // For DemoMode, we reuse the renderer, so we just clear the scene.
+
+        // Dispose scene objects?
+        // This is a simplified dispose. Real app needs thorough cleanup.
+        this.scene.clear();
     }
 
     onWindowResize() {
         this.camera.instance.aspect = window.innerWidth / window.innerHeight;
         this.camera.instance.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        if (this.composer) {
+            this.composer.setSize(window.innerWidth, window.innerHeight);
+        }
     }
 
     gameOver(winner) {
@@ -367,29 +437,58 @@ export class Game {
         div.style.left = '50%';
         div.style.transform = 'translate(-50%, -50%)';
         div.style.color = winner === 'blue' ? '#4444ff' : '#ff4444';
+        div.style.fontFamily = '"Jura", sans-serif';
         div.style.fontSize = '64px';
         div.style.fontWeight = 'bold';
         div.style.textShadow = '0 0 10px black';
         div.innerText = `${winner.toUpperCase()} WINS!`;
         this.container.appendChild(div);
+        this.gameOverDiv = div;
+
+        // If external handler provided (e.g. DemoMode), call it and don't stop loop
+        if (this.onGameOver) {
+            this.onGameOver(winner);
+            return;
+        }
 
         this.renderer.setAnimationLoop(null); // Stop loop
     }
+
+    createFlareTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        gradient.addColorStop(0.2, 'rgba(255, 255, 255, 0.6)');
+        gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.2)');
+        gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, 128, 128);
+        const texture = new THREE.CanvasTexture(canvas);
+        return texture;
+    }
+
     createStarfield() {
         const starsGeometry = new THREE.BufferGeometry();
-        const starsCount = 2000;
+        const starsCount = 5000;
         const posArray = new Float32Array(starsCount * 3);
 
         for (let i = 0; i < starsCount * 3; i += 3) {
-            // Spread stars far out
-            posArray[i] = (Math.random() - 0.5) * 1000; // x
-            posArray[i + 1] = -Math.random() * 400 - 50;  // y: -50 to -450 (below map)
-            posArray[i + 2] = (Math.random() - 0.5) * 1000; // z
+            // Distribute stars on a large sphere
+            const r = 900 + Math.random() * 600; // Distance 900-1500
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+
+            posArray[i] = r * Math.sin(phi) * Math.cos(theta);
+            posArray[i + 1] = r * Math.sin(phi) * Math.sin(theta);
+            posArray[i + 2] = r * Math.cos(phi);
         }
 
         starsGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
         const starsMaterial = new THREE.PointsMaterial({
-            size: 1.5,
+            size: 2.0,
             color: 0xffffff,
             transparent: true,
             opacity: 0.8,
