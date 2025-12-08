@@ -251,9 +251,9 @@ export class GameMap {
         this.createTower(0, 165 - offset, 'blue');    // Inner
         this.createTower(75, 165 - offset, 'blue');  // Outer
 
-        // Nexus Towers (Gate)
-        this.createTower(-130, 150, 'blue');
-        this.createTower(-150, 130, 'blue');
+        // Nexus Towers (Gate) — inner-most turrets get missile ability
+        this.createTower(-130, 150, 'blue', 'nexus');
+        this.createTower(-150, 130, 'blue', 'nexus');
 
         // Red Team (Top Right)
         // Mid Lane - Offset to Bot-Left side (-x, -z) to match? Or same side?
@@ -279,9 +279,9 @@ export class GameMap {
         this.createTower(165 - offset, 0, 'red');    // Inner
         this.createTower(165 - offset, 75, 'red');  // Outer
 
-        // Nexus Towers
-        this.createTower(130, -150, 'red');
-        this.createTower(150, -130, 'red');
+        // Nexus Towers — missile ability
+        this.createTower(130, -150, 'red', 'nexus');
+        this.createTower(150, -130, 'red', 'nexus');
     }
 
     createWalls() {
@@ -368,8 +368,8 @@ export class GameMap {
         this.obstacles.push(box);
     }
 
-    createTower(x, z, team) {
-        const tower = new Tower(this.scene, new THREE.Vector3(x, 0, z), team);
+    createTower(x, z, team, role = null) {
+        const tower = new Tower(this.scene, new THREE.Vector3(x, 0, z), team, { role });
         this.towers.push(tower);
         // Do NOT add to this.obstacles (walls). 
         // We handle tower collision separately for team filtering.

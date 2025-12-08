@@ -5,10 +5,11 @@ import { computeTowerStats, Balance } from './Balance.js';
 import { HealthBar } from './HealthBar.js';
 
 export class Tower {
-    constructor(scene, position, team) {
+    constructor(scene, position, team, opts = {}) {
         this.scene = scene;
         this.position = position;
         this.team = team; // 'blue' or 'red'
+        this.role = opts.role || 'lane'; // 'lane' | 'nexus'
         this.color = team === 'blue' ? 0x0000ff : 0xff0000;
 
         // Stats (scaled by game time later in update; initialize at t=0)
@@ -167,6 +168,10 @@ export class Tower {
     }
 
     fire(target, game) {
+        if (this.role === 'nexus') {
+            this.fireMissileVolley(target, game);
+            return;
+        }
         const startPos = this.position.clone().add(new THREE.Vector3(0, 14, 0));
         // Use WORLD position of target (works for grouped minions)
         let targetPos;
@@ -195,6 +200,83 @@ export class Tower {
         projectile.destroyOnHit = true;
 
         game.addProjectile(projectile);
+    }
+
+    selectEnemies(game, nearPos, maxCount = 3) {
+        const pool = [];
+        const myTeam = this.team;
+        pool.push(...game.minions.filter(m => m.team !== myTeam && m.active && !m.stats.dead));
+        pool.push(...game.map.towers.filter(t => t.team !== myTeam && !t.stats.dead));
+        pool.push(...game.map.nexuses.filter(n => n.team !== myTeam && !n.stats.dead));
+        if (game.champion && game.champion.team !== myTeam && !game.champion.stats.dead) pool.push(game.champion);
+        const getPos = (u) => (u.group?.position) || (u.mesh?.position) || u.position || nearPos;
+        pool.sort((a, b) => getPos(a).distanceToSquared(nearPos) - getPos(b).distanceToSquared(nearPos));
+        return pool.slice(0, Math.max(1, maxCount));
+    }
+
+    fireMissileVolley(target, game) {
+        const near = (target && (target.group?.position || target.mesh?.position || target.position)) || this.position;
+        const targets = this.selectEnemies(game, near, 3);
+        const count = 4; // restrained for perf
+        const interval = 60; // ms
+        for (let i = 0; i < count; i++) {
+            const t = targets[i % targets.length];
+            setTimeout(() => {
+                const startPos = this.position.clone().add(new THREE.Vector3(0, 14, 0));
+                const proj = new Projectile(this.scene, startPos, new THREE.Vector3(0, 0, 1), this.range, 22, this.color, t);
+                proj.damage = this.stats.attackDamage * 0.6; // per missile
+                proj.damageType = 'magic';
+                proj.source = this;
+                proj.radius = 0.9;
+                proj.pierceCount = 1;
+                proj.destroyOnHit = true;
+                proj.hitOnce = false;
+                proj.armed = false;
+                proj.speed = 22;
+                proj.armedSpeed = 38;
+                const g = 30;
+                proj.gravity = g;
+                const tp = (t && (t.group?.position || t.mesh?.position || t.position)) || startPos.clone().add(new THREE.Vector3(0, 0, 20));
+                const dist2d = new THREE.Vector3(tp.x - startPos.x, 0, tp.z - startPos.z).length();
+                const nearFactor = Math.max(0, Math.min(1, 1.0 - dist2d / this.range));
+                const H = 14.0 + 10.0 * nearFactor + Math.random() * 1.5;
+                proj.velocityY = Math.sqrt(2.0 * g * H);
+                proj.armDelay = (proj.velocityY / g) + 0.05 * Math.random();
+                proj.homingStrength = 0.9;
+                proj.trailType = 'missile';
+                // Missile visuals (compact)
+                try {
+                    const body = new THREE.CylinderGeometry(0.14, 0.14, 0.8, 8);
+                    const head = new THREE.ConeGeometry(0.18, 0.3, 8);
+                    const matB = new THREE.MeshStandardMaterial({ color: 0xaaccff, metalness: 0.9, roughness: 0.25, emissive: 0x224466, emissiveIntensity: 0.9 });
+                    const matH = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.95, roughness: 0.18, emissive: 0x99ddff, emissiveIntensity: 1.2 });
+                    const group = new THREE.Group();
+                    const mBody = new THREE.Mesh(body, matB); mBody.position.y = 0.4; group.add(mBody);
+                    const mHead = new THREE.Mesh(head, matH); mHead.position.y = 0.8; group.add(mHead);
+                    group.layers.enable(1);
+                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch {}
+                    proj.mesh = group; proj.scene.add(group);
+                } catch {}
+                // Light splash on hit (no burn to keep perf sane for towers)
+                proj.onHitEffect = (unit, gme) => {
+                    const hitPos = proj.position.clone();
+                    const aoeR = 2.4;
+                    const aoeR2 = aoeR * aoeR;
+                    const splash = this.stats.attackDamage * 0.35;
+                    const pool = [];
+                    pool.push(...gme.minions.filter(m => m.team !== this.team && m.active && !m.stats.dead));
+                    for (const e of pool) {
+                        const p = (e.group?.position) || (e.mesh?.position) || e.position;
+                        if (!p) continue;
+                        if (p.distanceToSquared(hitPos) <= aoeR2) {
+                            if (e.takeDamage) e.takeDamage(splash, 'magic', this);
+                        }
+                    }
+                    gme.vfx?.createGroundImpact(hitPos, this.color, 2.2);
+                };
+                game.addProjectile(proj);
+            }, i * interval);
+        }
     }
 
     createVisuals() {

@@ -180,7 +180,7 @@ export class Minion {
                 const dz = this.group.position.z - waypoint.z;
                 const distSq = dx * dx + dz * dz;
 
-                if (distSq < 2.0) { // Waypoint reached radius
+                if (distSq < 9.0) { // Looser radius for smoother progression
                     this.currentPathIndex++;
                 } else {
                     this.moveTowards(waypoint, delta, game);
@@ -248,7 +248,7 @@ export class Minion {
                 if (distSq < 9.0) { // 3.0 squared
                     const dist = Math.sqrt(distSq);
                     const push = new THREE.Vector3(dx, 0, dz);
-                    const weight = other.team === this.team ? 1.0 : 0.35; // avoid allies more than enemies
+                    const weight = other.team === this.team ? 1.0 : 0.6; // push on enemies more than before
                     push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.15, dist));
                     separation.add(push);
                     wsum += weight;
@@ -258,7 +258,7 @@ export class Minion {
 
         if (wsum > 0) {
             separation.divideScalar(wsum);
-            direction.addScaledVector(separation, 2.0).normalize(); // Increased weight
+            direction.addScaledVector(separation, 2.6).normalize(); // stronger separation
         }
 
         const moveDist = this.stats.moveSpeed * (this.slowMult ?? 1.0) * delta;
@@ -329,7 +329,10 @@ export class Minion {
             const dz = nextPos.z - minion.group.position.z;
             if (dx * dx + dz * dz > 4.0) continue; // 2.0 radius squared
 
-            if (box.intersectsBox(minion.collider)) return true;
+            if (box.intersectsBox(minion.collider)) {
+                // Allow pass-through against enemy minions; separation handles spacing
+                continue;
+            }
         }
 
         return false;
