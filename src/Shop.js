@@ -173,8 +173,19 @@ export class Shop {
         // In-base indicator (persistent UI)
         this.baseIndicator = document.createElement('div');
         this.baseIndicator.style.position = 'absolute';
-        this.baseIndicator.style.bottom = '20px';
-        this.baseIndicator.style.left = '20px';
+
+        const isMobile = window.innerWidth < 768;
+        if (isMobile) {
+            this.baseIndicator.style.top = '80px';
+            this.baseIndicator.style.left = '20px';
+            this.baseIndicator.style.bottom = 'auto';
+            this.baseIndicator.textContent = 'Open Shop';
+        } else {
+            this.baseIndicator.style.bottom = '20px';
+            this.baseIndicator.style.left = '20px';
+            this.baseIndicator.textContent = 'Press S to open Shop';
+        }
+
         this.baseIndicator.style.padding = '10px 16px';
         this.baseIndicator.style.background = 'rgba(0, 100, 200, 0.8)';
         this.baseIndicator.style.border = '2px solid #0af';
@@ -182,8 +193,22 @@ export class Shop {
         this.baseIndicator.style.color = '#fff';
         this.baseIndicator.style.fontWeight = 'bold';
         this.baseIndicator.style.display = 'none';
-        this.baseIndicator.style.pointerEvents = 'none';
-        this.baseIndicator.textContent = 'Press S to open Shop';
+
+        // Allow interaction
+        this.baseIndicator.style.pointerEvents = 'auto';
+        this.baseIndicator.style.cursor = 'pointer';
+        this.baseIndicator.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggle();
+        });
+
+        // Touch feedback
+        this.baseIndicator.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.toggle();
+        }, { passive: false });
 
         // Keyboard toggle (only when in base)
         window.addEventListener('keydown', (e) => {

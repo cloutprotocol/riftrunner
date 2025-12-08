@@ -184,7 +184,8 @@ export class DemoMode {
         `;
         btn.style.position = 'fixed';
         btn.style.left = '20px';
-        btn.style.bottom = '20px';
+        btn.style.top = '20px';
+        btn.style.bottom = 'auto';
         btn.style.padding = '12px';
         btn.style.color = 'white';
         btn.style.background = 'rgba(0,0,0,0.6)';

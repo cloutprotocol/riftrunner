@@ -38,7 +38,9 @@ export class Game {
         this.scene.background = new THREE.Color(0x000511); // Void Black
 
         // Fog tuned to latest settings
-        this.scene.fog = new THREE.FogExp2(0x054f61, 0.0003);
+        const isMobile = window.innerWidth < 768;
+        // Reduce fog on mobile to prevent "haze" wash-out if post-proc isn't handling it well
+        this.scene.fog = new THREE.FogExp2(0x054f61, isMobile ? 0.0001 : 0.0003);
 
         // Initialize RectAreaLight
         RectAreaLightUniformsLib.init();
@@ -98,10 +100,10 @@ export class Game {
             exposure: 1.4,
             bloomStrength: 0.25,
             bloomRadius: 0.35,
-            bloomMixStrength: 0.65,
+            bloomMixStrength: 0.8,
             bloomThreshold: 0.415,
-            trailModulo: 1,
-            maxParticles: 2000,
+            trailModulo: 2,
+            maxParticles: 1000,
             // VFX throttles
             minionVfxLite: true,
             minionDamageNumbers: false,
@@ -852,7 +854,14 @@ export class Game {
             if (typeof PERF.bloomRadius === 'number') this._bloomPass.radius = PERF.bloomRadius;
             if (typeof PERF.bloomThreshold === 'number') this._bloomPass.threshold = PERF.bloomThreshold;
         }
-        if (this._godRaysPass) this._godRaysPass.enabled = !PERF.disablePost && this._godRaysPass.enabled;
+        if (this._godRaysPass) {
+            // Force OFF on mobile
+            if (window.innerWidth < 768) {
+                this._godRaysPass.enabled = false;
+            } else {
+                this._godRaysPass.enabled = !PERF.disablePost && this._godRaysPass.enabled;
+            }
+        }
         if (this._mixPass && this._mixPass.uniforms) {
             if (typeof PERF.bloomMixStrength === 'number' && this._mixPass.uniforms.bloomStrength) this._mixPass.uniforms.bloomStrength.value = PERF.bloomMixStrength;
             if (typeof PERF.exposure === 'number' && this._mixPass.uniforms.exposure) this._mixPass.uniforms.exposure.value = PERF.exposure;
@@ -1220,18 +1229,32 @@ export class Game {
 
     applyPerformanceMode(enabled) {
         this.performanceMode = enabled;
+        const isMobile = window.innerWidth < 768;
+
         // Update global for other modules (projectiles, VFX, etc.)
         if (enabled) {
             window.RIFT_PERF.enabled = true;
-            window.RIFT_PERF.dpr = 1.5;
+            window.RIFT_PERF.dpr = isMobile ? 1.0 : 1.5;
             window.RIFT_PERF.shadowMapSize = 1024;
             window.RIFT_PERF.shadowType = 'PCF';
             window.RIFT_PERF.disableProjectileLights = true;
             window.RIFT_PERF.disableTrafficSpotlights = true;
-            window.RIFT_PERF.disablePost = true; // disable post for max fps; toggle off to keep bloom/godrays
-            window.RIFT_PERF.bloomStrength = 0.8;
-            window.RIFT_PERF.bloomRadius = 0.3;
-            window.RIFT_PERF.bloomMixStrength = 0.6;
+
+            if (isMobile) {
+                // On mobile, user requested Anamorphic ONLY.
+                // We must keep Post enabled, but kill expensive passes.
+                window.RIFT_PERF.disablePost = false;
+                window.RIFT_PERF.bloomStrength = 0;
+                window.RIFT_PERF.bloomMixStrength = 0;
+                window.RIFT_PERF.enableDOF = false;
+                window.RIFT_PERF.enableSSAO = false;
+                window.RIFT_PERF.disableAnamorphic = false;
+            } else {
+                // On desktop performance mode, just kill everything for max FPS
+                window.RIFT_PERF.disablePost = true;
+                window.RIFT_PERF.bloomStrength = 0.8; // stored for toggle back
+            }
+
             window.RIFT_PERF.trailModulo = 3; // every 3rd frame
             window.RIFT_PERF.maxParticles = 600;
         } else {
@@ -1242,9 +1265,20 @@ export class Game {
             window.RIFT_PERF.disableProjectileLights = false;
             window.RIFT_PERF.disableTrafficSpotlights = false;
             window.RIFT_PERF.disablePost = false;
-            window.RIFT_PERF.bloomStrength = 1.2;
-            window.RIFT_PERF.bloomRadius = 0.35;
-            window.RIFT_PERF.bloomMixStrength = 0.8;
+
+            if (isMobile) {
+                // Mobile "High Quality" - still disable haze/heavy stuff, keep anamorphic
+                window.RIFT_PERF.bloomStrength = 0;
+                window.RIFT_PERF.bloomMixStrength = 0;
+                window.RIFT_PERF.enableDOF = false;
+                window.RIFT_PERF.enableSSAO = false;
+                window.RIFT_PERF.dpr = 1.25;
+            } else {
+                window.RIFT_PERF.bloomStrength = 1.2;
+                window.RIFT_PERF.bloomRadius = 0.35;
+                window.RIFT_PERF.bloomMixStrength = 0.8;
+            }
+
             window.RIFT_PERF.trailModulo = 1;
             window.RIFT_PERF.maxParticles = 2000;
         }

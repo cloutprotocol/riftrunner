@@ -20,18 +20,20 @@ export class AbilitiesUI {
 
         const isMobile = window.innerWidth < 768;
         if (isMobile) {
-            this.element.style.padding = '4px 8px';
-            this.element.style.minWidth = 'auto';
-            this.element.style.width = '95%';
-            this.element.style.gap = '4px';
+            this.element.style.padding = '8px 10px';
+            this.element.style.width = '90%';
+            this.element.style.minWidth = 'auto'; // allow shrink
+            this.element.style.gap = '8px';
             this.element.style.bottom = '10px';
+            this.element.style.flexWrap = 'wrap'; // Allow wrapping
+            this.element.style.justifyContent = 'center'; // Center contents
         } else {
             this.element.style.padding = '8px 12px';
             this.element.style.minWidth = '420px';
             this.element.style.gap = '10px';
         }
 
-        this.element.style.maxWidth = '90vw';
+        this.element.style.maxWidth = '95vw'; // Safety
         this.element.style.overflow = 'visible';
 
         this.slots = {};
@@ -58,8 +60,16 @@ export class AbilitiesUI {
         this.resourcesCol.style.flexDirection = 'column';
         this.resourcesCol.style.gap = '6px';
         this.resourcesCol.style.alignItems = 'stretch';
-        this.resourcesCol.style.flex = '1';
-        this.resourcesCol.style.minWidth = '220px';
+
+        if (isMobile) {
+            this.resourcesCol.style.flex = '1 1 100%'; // Force full width line break
+            this.resourcesCol.style.order = '-1'; // Put at top
+            this.resourcesCol.style.marginBottom = '6px';
+            this.resourcesCol.style.minWidth = 'auto';
+        } else {
+            this.resourcesCol.style.flex = '1';
+            this.resourcesCol.style.minWidth = '220px';
+        }
 
         this.hpBar = this.createResourceBar('#20c35a', '#10261b', 'HP', 10);
         this.manaBar = this.createResourceBar('#3da0ff', '#0d2742', 'Mana', 10);
@@ -167,6 +177,8 @@ export class AbilitiesUI {
         container.style.position = 'relative';
         container.style.boxShadow = 'inset 0 2px 4px rgba(0,0,0,0.6), 0 0 6px rgba(0,0,0,0.4)';
         container.style.flex = '0 0 auto';
+        // On mobile, maybe hide it? User asked for QWER being clickable.
+        // Let's keep it for now as per design requests often want "rich aesthetics".
 
         const badge = document.createElement('div');
         badge.style.position = 'absolute';
