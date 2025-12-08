@@ -177,6 +177,14 @@ export class DemoMode {
                 }, 10000);
             }
         });
+
+        // Delay minion spawning until the camera is near the battlefield (Step 2) to save performance during flyover
+        // Step 0 (12s) + Step 1 (7.5s) = 19.5s. Start spawning at 14s so waves are present when overhead.
+        if (this.currentGame.waveManager) {
+            this.currentGame.waveManager.nextWaveTime = 14.0;
+            console.log("Demo Mode: Delayed first wave to 14s for cinematic performance.");
+        }
+
         // Prewarm to reduce first-cut hitches
         if (this.currentGame.prewarm) this.currentGame.prewarm();
 
@@ -428,9 +436,9 @@ export class DemoMode {
             return;
         }
 
-        // Use lightweight CSS crossfade for cut (avoids shader stalls)
-        if (this.currentGame && typeof this.currentGame.crossfade === 'function') {
-            this.currentGame.crossfade(0.6, '#000000', 0.45);
+        // Use Glitch transition for cut
+        if (this.currentGame && typeof this.currentGame.triggerGlitch === 'function') {
+            this.currentGame.triggerGlitch(0.45);
         }
 
         // If entering step 1 (billboard), prime vantage and heli start
@@ -448,7 +456,7 @@ export class DemoMode {
             const helicStart = this._heli.script?.start || new THREE.Vector3(-130, 15, 60);
             this._heli.group.position.copy(helicStart);
             this._heli.group.lookAt(this._heli.script?.mid || new THREE.Vector3(0, 12, 25));
-            this._stepFreeze = 0.12;
+            this._stepFreeze = 0.05; // Reduced from 0.12
         }
         // If entering step 2 (overhead), prime positions immediately for a visible change
         if (this.intro.step === 2 && this._heli && this.currentGame?.camera?.instance) {
@@ -472,7 +480,7 @@ export class DemoMode {
             cam.position.copy(camPos);
             cam.lookAt(center.clone().add(new THREE.Vector3(0, 5, 0)));
             // Freeze a few frames after cut to avoid visible lerp jitter
-            this._stepFreeze = 0.18;
+            this._stepFreeze = 0.05; // Reduced from 0.18 for smoother flow
         }
     }
 
