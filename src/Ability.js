@@ -438,8 +438,17 @@ class WAbility extends Ability {
                 if (!pos) continue;
                 if (pos.distanceToSquared(this.center) <= radiusSq) {
                     if (e.takeDamage) {
-                        if (e.isMinion) e.takeDamage(dmgMinion, 'magic');
-                        else e.takeDamage(dmg, 'magic');
+                        let dealt = 0;
+                        if (e.isMinion) dealt = e.takeDamage(dmgMinion, 'magic', this.champion);
+                        else dealt = e.takeDamage(dmg, 'magic', this.champion);
+
+                        // Vamp: Heal champion for 30% of damage dealt
+                        if (dealt > 0 && this.champion.stats.hp < this.champion.stats.maxHp) {
+                            const heal = dealt * 0.3;
+                            this.champion.stats.hp = Math.min(this.champion.stats.maxHp, this.champion.stats.hp + heal);
+                            // Optional: Green floating number for heal?
+                            // if (game.vfx) game.vfx.createDamageNumber(this.champion.mesh.position, heal, { color: '#00ff00' });
+                        }
                     }
                     // Apply slow to units that can move
                     if (e.isMinion || e.isChampion) {
@@ -527,71 +536,117 @@ class RAbility extends Ability {
             id: 'r', name: 'R', maxRank: 3, currentRank: 0, unlockedLevel: 6,
             manaCost: [100, 125, 150],
             cooldown: [100, 80, 60],
-            baseDamage: [200, 350, 500],
-            apRatio: 0.75, damageType: 'magic', range: 35, projectileSpeed: 30, color: 0xff5555, isSkillshot: true
+            baseDamage: [40, 60, 80], // Per missile (x18 missiles = huge damage)
+            apRatio: 0.15, damageType: 'magic', range: 60, projectileSpeed: 24, color: 0xff4400, isSkillshot: false
         });
     }
 
     onActivate(mousePos) {
         if (this.currentRank <= 0) return; // locked
-        let direction;
-        if (mousePos) {
-            direction = new THREE.Vector3().subVectors(mousePos, this.champion.mesh.position);
-            direction.y = 0;
-        } else {
-            direction = new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion);
-        }
-        const projectile = new Projectile(
-            this.scene,
-            this.champion.mesh.position,
-            direction,
-            this.range,
-            this.projectileSpeed,
-            this.color
-        );
-        projectile.damage = this.computeDamage();
-        projectile.damageType = this.damageType;
-        projectile.source = this.champion;
 
-        // R: Semi-Homing Nuke
-        projectile.radius = 1.5;
-        projectile.homingStrength = 0.3; // Semi-homing
-        projectile.pierceCount = 1;
-        projectile.hitEnemies = true;
-        projectile.destroyOnHit = true;
-
-        // Acquire best target in a narrow cone for R as well
         const game = this.champion.game;
-        if (game) {
-            const candidates = [
-                ...game.minions.filter(m => m.team !== this.champion.team && !m.stats.dead),
-                ...game.map.towers.filter(t => t.team !== this.champion.team && !t.stats.dead),
-                ...game.map.nexuses.filter(n => n.team !== this.champion.team && !n.stats.dead)
-            ];
-            const origin = this.champion.mesh.position.clone();
-            const fwd = direction.clone().normalize();
-            let best = null;
-            let bestDist = Infinity;
-            for (const e of candidates) {
-                const pos = (e.group?.position) || (e.mesh?.position) || e.position;
-                if (!pos) continue;
-                const to = new THREE.Vector3().subVectors(pos, origin);
-                const dist = to.length();
-                if (dist > this.range) continue;
-                to.normalize();
-                const dot = to.dot(fwd);
-                if (dot >= 0.7 && dist < bestDist) { // narrower cone
-                    best = e; bestDist = dist;
-                }
-            }
-            if (best) projectile.target = best;
-        }
-        this.champion.game.addProjectile(projectile);
+        if (!game) return;
 
-        // Heavy Camera Effect
-        if (this.champion.game.camera) {
-            this.champion.game.camera.shake(0.4, 0.3);
-            this.champion.game.camera.pulseZoom(0.15, 0.3);
+        // R: "Swarm" - 3 waves of missiles targeting all enemies in range
+        // Find all valid targets in range (360 degrees)
+        const candidates = [];
+        const myTeam = this.champion.team;
+        const origin = this.champion.mesh.position.clone();
+
+        const pool = [
+            ...game.minions.filter(m => m.team !== myTeam && m.active && !m.stats.dead),
+            ...game.map.towers.filter(t => t.team !== myTeam && !t.stats.dead),
+            ...game.map.nexuses.filter(n => n.team !== myTeam && !n.stats.dead)
+        ];
+        if (game.champion && game.champion.team !== myTeam && !game.champion.stats.dead) pool.push(game.champion);
+
+        for (const e of pool) {
+            const pos = (e.group?.position) || (e.mesh?.position) || e.position;
+            if (!pos) continue;
+            if (pos.distanceTo(origin) <= this.range) {
+                candidates.push(e);
+            }
+        }
+
+        if (candidates.length === 0) return; // No targets, save cooldown? (Currently consumes)
+
+        const swarmWaves = 3;
+        const missilesPerWave = 6;
+        const waveInterval = 250; // ms between waves
+        const baseDmg = this.computeDamage();
+
+        for (let w = 0; w < swarmWaves; w++) {
+            setTimeout(() => {
+                // For each wave, fire a burst of missiles
+                for (let i = 0; i < missilesPerWave; i++) {
+                    setTimeout(() => {
+                        // Pick a random target from candidates
+                        const target = candidates[Math.floor(Math.random() * candidates.length)];
+                        if (!target || target.stats?.dead) return; // skip if dead
+
+                        const startPos = this.champion.mesh.position.clone();
+                        // Random launch offset (swarm feel)
+                        const theta = Math.random() * Math.PI * 2;
+                        const r = 1.0 + Math.random() * 1.5;
+                        const spawn = startPos.clone().add(new THREE.Vector3(Math.cos(theta) * r, 1.5 + Math.random(), Math.sin(theta) * r));
+
+                        // Initial direction: Up and out
+                        const dir = new THREE.Vector3(Math.cos(theta), 1, Math.sin(theta)).normalize();
+
+                        const proj = new Projectile(this.scene, spawn, dir, this.range + 20, 24, this.color, target);
+                        proj.damage = baseDmg;
+                        proj.damageType = this.damageType;
+                        proj.source = this.champion;
+                        proj.radius = 1.2; // Larger hit
+                        proj.hitEnemies = true;
+                        proj.destroyOnHit = true;
+
+                        // Swarm missile physics - DRAMATIC HIGH ARC
+                        proj.armed = false;
+                        proj.speed = 15; // Slower initial launch
+                        proj.armedSpeed = 55; // Extremely fast dive
+                        proj.gravity = 25; // Heavy gravity for punchy fall
+                        proj.velocityY = 25 + Math.random() * 8; // SHOOT WAY UP (approx 30-40 units high)
+                        proj.armDelay = 0.8 + Math.random() * 0.4; // Long hang time in air
+                        proj.homingStrength = 0.99; // Near perfect homing once armed
+                        proj.trailType = 'missile'; // Use heavy trail
+
+                        // Visuals: Larger, fiery missiles
+                        try {
+                            const body = new THREE.CylinderGeometry(0.25, 0.25, 1.2, 8);
+                            const head = new THREE.ConeGeometry(0.3, 0.5, 8);
+                            const mat = new THREE.MeshStandardMaterial({
+                                color: 0xff5500,
+                                emissive: 0xff2200,
+                                emissiveIntensity: 2.0,
+                                metalness: 0.5,
+                                roughness: 0.2
+                            });
+                            const group = new THREE.Group();
+                            const mBody = new THREE.Mesh(body, mat); mBody.position.y = 0.6; group.add(mBody);
+                            const mHead = new THREE.Mesh(head, mat); mHead.position.y = 1.45; group.add(mHead);
+                            group.layers.enable(1);
+
+                            // Replace default mesh
+                            if (proj.mesh) { proj.scene.remove(proj.mesh); }
+                            proj.mesh = group;
+                            proj.scene.add(group);
+                        } catch { }
+
+                        // Impact: Large explosion
+                        proj.onHitEffect = (unit, g) => {
+                            const hitPos = proj.position.clone();
+                            g.vfx?.createExplosion(hitPos, 0xffaa00, 0.8); // Large explosion
+                            g.camera?.shake(0.2, 0.15);
+                        };
+
+                        game.addProjectile(proj);
+
+                    }, i * 40); // Stagger within wave
+                }
+                // Screen shake per wave launch
+                if (game.camera) game.camera.shake(0.3, 0.2);
+            }, w * waveInterval);
         }
     }
 }
