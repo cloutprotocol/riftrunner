@@ -30,11 +30,11 @@ export class GameMap {
         const laneMat = MapTheme.materials.lane;
 
         // Mid Lane (Diagonal)
-        const midGeo = new THREE.PlaneGeometry(525, 14);
+        const midGeo = new THREE.PlaneGeometry(460, 14); // Shortened from 525 to prevent clipping through bases
         const midLane = new THREE.Mesh(midGeo, laneMat);
         midLane.rotation.x = -Math.PI / 2;
         midLane.rotation.z = -Math.PI / 4;
-        midLane.position.y = 0.12; // Lanes on top (bumped to avoid z-fighting)
+        midLane.position.y = 0.3; // Raised to 0.3
         midLane.receiveShadow = true;
         this.scene.add(midLane);
 
@@ -43,7 +43,7 @@ export class GameMap {
         const leftGeo = new THREE.PlaneGeometry(14, 330);
         const leftLane = new THREE.Mesh(leftGeo, laneMat);
         leftLane.rotation.x = -Math.PI / 2;
-        leftLane.position.set(-165, 0.12, 0);
+        leftLane.position.set(-165, 0.3, 0);
         leftLane.receiveShadow = true;
         this.scene.add(leftLane);
 
@@ -51,7 +51,7 @@ export class GameMap {
         const topGeo = new THREE.PlaneGeometry(330, 14);
         const topLane = new THREE.Mesh(topGeo, laneMat);
         topLane.rotation.x = -Math.PI / 2;
-        topLane.position.set(0, 0.12, -165);
+        topLane.position.set(0, 0.3, -165);
         topLane.receiveShadow = true;
         this.scene.add(topLane);
 
@@ -60,7 +60,7 @@ export class GameMap {
         const botGeo = new THREE.PlaneGeometry(330, 14);
         const botLane = new THREE.Mesh(botGeo, laneMat);
         botLane.rotation.x = -Math.PI / 2;
-        botLane.position.set(0, 0.12, 165);
+        botLane.position.set(0, 0.3, 165);
         botLane.receiveShadow = true;
         this.scene.add(botLane);
 
@@ -68,7 +68,7 @@ export class GameMap {
         const rightGeo = new THREE.PlaneGeometry(14, 330);
         const rightLane = new THREE.Mesh(rightGeo, laneMat);
         rightLane.rotation.x = -Math.PI / 2;
-        rightLane.position.set(165, 0.12, 0);
+        rightLane.position.set(165, 0.3, 0);
         rightLane.receiveShadow = true;
         this.scene.add(rightLane);
 
@@ -77,7 +77,7 @@ export class GameMap {
         const river = new THREE.Mesh(riverGeo, MapTheme.materials.river);
         river.rotation.x = -Math.PI / 2;
         river.rotation.z = Math.PI / 4;
-        river.position.y = 0.05; // River below lanes
+        river.position.y = 0.1; // River at 0.1, Lanes at 0.3
         river.receiveShadow = true;
         this.scene.add(river);
 
@@ -95,13 +95,13 @@ export class GameMap {
 
         // Blue Base (Bottom Left)
         const blueBase = new THREE.Mesh(baseGeo, MapTheme.materials.blueBase);
-        blueBase.position.set(-165, 0.1, 165);
+        blueBase.position.set(-165, 0.35, 165); // Raised to 0.35
         blueBase.receiveShadow = true;
         this.scene.add(blueBase);
 
         // Red Base (Top Right)
         const redBase = new THREE.Mesh(baseGeo, MapTheme.materials.redBase);
-        redBase.position.set(165, 0.1, -165);
+        redBase.position.set(165, 0.35, -165); // Raised to 0.35
         redBase.receiveShadow = true;
         this.scene.add(redBase);
 

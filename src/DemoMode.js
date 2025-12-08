@@ -16,7 +16,8 @@ export class DemoMode {
         // Shared Renderer
         this.renderer = new THREE.WebGLRenderer({
             antialias: true,
-            powerPreference: "high-performance"
+            powerPreference: "high-performance",
+            logarithmicDepthBuffer: true // Fix z-fighting at long distances (cinematic flyover)
         });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -38,9 +39,37 @@ export class DemoMode {
         this.lastTime = performance.now() / 1000;
 
         window.addEventListener('resize', () => this.onResize());
-        this.startNewSimulation();
-        this.loop = this.loop.bind(this);
-        requestAnimationFrame(this.loop);
+
+        // Create Loading Screen
+        this.loadingOverlay = document.createElement('div');
+        Object.assign(this.loadingOverlay.style, {
+            position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
+            background: '#000', zIndex: '9999', display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', color: '#0ff', fontFamily: 'monospace'
+        });
+        this.loadingOverlay.innerHTML = `
+            <div style="font-size: 48px; margin-bottom: 20px; font-family: 'Jura', sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: 6px; color: #fff;">INITIALIZING</div>
+            <div style="width: 300px; height: 4px; background: #111; border-radius: 2px; overflow: hidden;">
+                <div id="demo-loader-bar" style="width: 0%; height: 100%; background: #0ff; transition: width 0.2s;"></div>
+            </div>
+            <div id="demo-loader-text" style="margin-top: 10px; font-size: 12px; opacity: 0.7; font-family: monospace; color: #888;">Loading assets...</div>
+        `;
+        document.body.appendChild(this.loadingOverlay);
+
+        // Start loading sequence
+        this.simulateLoading().then(() => {
+            // Fade out loader
+            this.loadingOverlay.style.transition = 'opacity 0.8s ease';
+            this.loadingOverlay.style.opacity = '0';
+            setTimeout(() => {
+                if (this.loadingOverlay.parentNode) this.loadingOverlay.parentNode.removeChild(this.loadingOverlay);
+            }, 800);
+
+            this.startNewSimulation();
+            this.loop = this.loop.bind(this);
+            requestAnimationFrame(this.loop);
+        });
+
         // Cinematic assist
         this._stepFreeze = 0; // hold frames after cuts
         // Billboard camera hold state (press-and-hold SCORE button)
@@ -558,5 +587,36 @@ export class DemoMode {
             this.currentGame.camera.instance.aspect = width / height;
             this.currentGame.camera.instance.updateProjectionMatrix();
         }
+    }
+
+    simulateLoading() {
+        return new Promise((resolve) => {
+            const bar = this.loadingOverlay.querySelector('#demo-loader-bar');
+            const txt = this.loadingOverlay.querySelector('#demo-loader-text');
+            let progress = 0;
+            const steps = [
+                { p: 15, t: 'Loading Map Geometry...' },
+                { p: 35, t: 'Generating Textures...' },
+                { p: 55, t: 'Initializing Physics Engine...' },
+                { p: 75, t: 'Compiling Shaders...' },
+                { p: 90, t: 'Spawning Entities...' },
+                { p: 100, t: 'Ready.' }
+            ];
+            let stepIdx = 0;
+
+            const interval = setInterval(() => {
+                progress += Math.random() * 2;
+                if (stepIdx < steps.length && progress >= steps[stepIdx].p) {
+                    txt.innerText = steps[stepIdx].t;
+                    stepIdx++;
+                }
+                if (progress >= 100) {
+                    progress = 100;
+                    clearInterval(interval);
+                    setTimeout(resolve, 300); // Short pause at 100%
+                }
+                bar.style.width = `${progress}%`;
+            }, 30); // ~3 seconds total load time
+        });
     }
 }
