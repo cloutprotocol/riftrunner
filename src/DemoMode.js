@@ -486,6 +486,11 @@ export class DemoMode {
 
     finishIntro(cam) {
         console.log('[Cinematic] finishIntro called');
+        // Trigger glitch for the final transition to gameplay
+        if (this.currentGame && typeof this.currentGame.triggerGlitch === 'function') {
+            this.currentGame.triggerGlitch(0.5);
+        }
+
         this.intro.active = false;
         if (cam) {
             cam.fov = this.intro.fovOrig;
