@@ -47,15 +47,7 @@ export class Projectile {
 
         this.mesh.position.copy(this.position);
 
-        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
-        // Light (optional; disabled by default and in Performance Mode)
-        const useLight = !(PERF && PERF.disableProjectileLights === true) ? false : false;
-        if (useLight) {
-            this.light = new THREE.PointLight(this.color, 2, 8);
-            this.light.position.set(0, 0, 0);
-            this.light.layers.enable(1);
-            this.mesh.add(this.light);
-        }
+        // Light logic moved to Game.js LightManager for performance (pooling)
 
         this.scene.add(this.mesh);
     }

@@ -81,17 +81,25 @@ export class DemoMode {
             lapDuration: 90, // Slower orbit
         });
 
-        // Intro cinematic state
+        // Intro cinematic state (0 = city flyover, 1 = billboard vantage, 2 = overhead heli)
         this.intro = {
             active: true,
-            step: 0, // 0 = heli billboard vantage, 1 = police chase
+            step: 0,
             t: 0,
-            dur: [7.0, 7.0],
+            dur: [12.0, 7.5, 7.0],
             fovOrig: this.currentGame.camera.instance.fov
         };
         // Narrow FOV for cinematic
         this.currentGame.camera.instance.fov = 55;
         this.currentGame.camera.instance.updateProjectionMatrix();
+        // Ensure cinema bars are visible across the entire intro
+        if (this.currentGame && typeof this.currentGame.setCinemaBars === 'function') {
+            this.currentGame.setCinemaBars(true);
+        }
+        if (this.currentGame && typeof this.currentGame.setCinematicFilter === 'function') {
+            // Keep cinematic color/grain disabled to avoid distracting tint
+            this.currentGame.setCinematicFilter(false);
+        }
 
         // Ensure helicopter spotlights visible for intro
         if (this.currentGame.map && typeof this.currentGame.map.setTrafficSpotlightsEnabled === 'function') {
@@ -106,12 +114,29 @@ export class DemoMode {
             const bb = (this.currentGame.map.billboards && this.currentGame.map.billboards[0]) ? this.currentGame.map.billboards[0] : null;
             const bbPos = bb ? bb.position.clone() : new THREE.Vector3(0, 120, -350);
             this._heli.script = {
-                start: bbPos.clone().add(new THREE.Vector3(-140, 15, 40)),
-                mid:   bbPos.clone().add(new THREE.Vector3(0, 12, 10)),
-                end:   bbPos.clone().add(new THREE.Vector3(140, 10, -20))
+                // Keep framing but give clearance from the sign and nudge toward camera
+                start: bbPos.clone().add(new THREE.Vector3(-130, 15, 60)),
+                mid: bbPos.clone().add(new THREE.Vector3(0, 12, 25)),
+                end: bbPos.clone().add(new THREE.Vector3(130, 10, 20))
             };
             this._heli.group.position.copy(this._heli.script.start);
             this._heli.height = this._heli.group.position.y; // maintain bobbing baseline
+        }
+
+        // Add Demo GUI controls
+        if (this.currentGame.debug && this.currentGame.debug.gui) {
+            const folder = this.currentGame.debug.gui.addFolder('Demo Settings');
+            const params = {
+                showCountdown: this.demoOverlay.visible,
+                duration: this.demoOverlay.durationSeconds / 60 // minutes
+            };
+            folder.add(params, 'showCountdown').name('Show Countdown').onChange((v) => {
+                this.demoOverlay.setVisible(v);
+            });
+            folder.add(params, 'duration', 1, 300, 1).name('Duration (min)').onChange((v) => {
+                this.demoOverlay.setDuration(v * 60);
+            });
+            folder.open();
         }
     }
 
@@ -159,17 +184,53 @@ export class DemoMode {
         const dampVec = (dst, src, lambda) => dst.lerp(src, dampT(lambda));
         const slerpQuatTo = (obj, qTo, lambda) => obj.quaternion.slerp(qTo, dampT(lambda));
 
+        // If we've advanced beyond the planned steps, finish the intro immediately
+        if (this.intro.step >= this.intro.dur.length) {
+            this.finishIntro(cam);
+            return;
+        }
+
+        // Safety: if timing/drift occurs, force advance after target duration
+        const targetDur = this.intro.dur[this.intro.step] ?? 0;
+        if (this.intro.t > targetDur + 0.25 && this.intro.step < this.intro.dur.length) {
+            console.log('[Cinematic] Overrun guard: advancing from step', this.intro.step);
+            this.nextIntroStep();
+            return;
+        }
+
         // New streamlined intro flow:
-        // step 0: fixed billboard vantage, heli flies across
-        // step 1: police chase with follow cam and street lights
+        // step 0: long city flyover
+        // step 1: fixed billboard vantage, heli flies across
+        // step 2: overhead heli pass
         if (this.intro.step === 0) {
+            // Camera-only pass around the city
+            const camStartR = 260;
+            const camEndR = 320;
+            const camY = 120;
+            const pCity = ease(this.intro.t / this.intro.dur[0]);
+            const ang0 = -Math.PI * 0.85;
+            const ang1 = Math.PI * 0.35;
+            const ang = ang0 + (ang1 - ang0) * pCity;
+            const radius = camStartR + (camEndR - camStartR) * pCity;
+            const camPos = new THREE.Vector3(Math.cos(ang) * radius, camY, Math.sin(ang) * radius);
+            const target = new THREE.Vector3(0, 30, 0);
+            dampVec(cam.position, camPos, 4.0);
+            const lookMatCity = new THREE.Matrix4().lookAt(cam.position, target, new THREE.Vector3(0, 1, 0));
+            const qCity = new THREE.Quaternion().setFromRotationMatrix(lookMatCity);
+            slerpQuatTo(cam, qCity, 4.0);
+            if (this.intro.t >= this.intro.dur[0]) {
+                console.log('[Cinematic] Step 0 (city flyover) complete; cutting to billboard');
+                this.nextIntroStep();
+            }
+            return;
+        } else if (this.intro.step === 1) {
             const bb = (map.billboards && map.billboards[0]) ? map.billboards[0] : null;
             const helic = this._heli ? this._heli.group : null;
             if (!bb || !helic || !this._heli?.script) { this.nextIntroStep(); return; }
             const bbPos = bb.position.clone();
-            const dist = 60; // ~200ft
-            const vantage = bbPos.clone().add(new THREE.Vector3(0, -15, dist));
-            const pMove = ease(this.intro.t / this.intro.dur[0]);
+            const dist = 75; // move camera a bit closer for presence
+            const vantage = bbPos.clone().add(new THREE.Vector3(0, -18, dist));
+            const pMove = ease(this.intro.t / this.intro.dur[1]);
             const heliPos = this._heli.script.start.clone().lerp(this._heli.script.end, pMove);
             dampVec(helic.position, heliPos, 6.0);
             const ahead = heliPos.clone().add(new THREE.Vector3(12, -1, -12));
@@ -183,151 +244,133 @@ export class DemoMode {
             const qCam = new THREE.Quaternion().setFromRotationMatrix(lookMat);
             slerpQuatTo(cam, qCam, 8.0);
             if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 750, area: new THREE.Vector3(90, 70, 90), speed: 70 });
-            if (this.intro.t >= this.intro.dur[0]) this.nextIntroStep();
-            return;
-        } else if (this.intro.step === 1) {
-            // Police chase step (smooth follow cam). Ensure street lights on.
-            if (!this._chase) {
-                this.setupChaseStart(cam);
+            if (this.intro.t >= this.intro.dur[1]) {
+                console.log('[Cinematic] Step 1 (billboard) complete; cutting to overhead');
+                this.nextIntroStep();
             }
-            const p = ease(this.intro.t / this.intro.dur[1]);
-            const theta = this._chaseTheta0 + p * this._chaseThetaSpan;
-            const radius = this._chaseBaseRadius + Math.sin(p * Math.PI * 4) * this._chaseAmp;
-            const aheadTheta = theta + 0.06;
-            const toPos = (th) => new THREE.Vector3(Math.cos(th) * radius, this._chaseY, Math.sin(th) * radius);
-            const policePos = toPos(theta);
-            const suspectPos = toPos(theta + 0.04);
-            const aheadPos = toPos(aheadTheta);
-            this._chase.police.position.lerp(policePos, dampT(5.0));
-            this._chase.suspect.position.lerp(suspectPos, dampT(5.0));
-            this._chase.police.lookAt(aheadPos);
-            this._chase.suspect.lookAt(toPos(theta + 0.1));
-            // Siren alt pulse
-            const pulse = (Math.sin(performance.now() * 0.02) + 1) * 0.5;
-            if (this._chase.sirenL) this._chase.sirenL.intensity = 1.5 + pulse * 3.0;
-            if (this._chase.sirenR) this._chase.sirenR.intensity = 3.0 - pulse * 3.0;
-            // Smooth follow camera just behind police
-            const fwd = aheadPos.clone().sub(policePos).normalize();
-            const up = new THREE.Vector3(0, 1, 0);
-            const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
-            const follower = policePos.clone()
-                .add(fwd.clone().multiplyScalar(-10))
-                .add(up.clone().multiplyScalar(3))
-                .add(right.clone().multiplyScalar(3));
-            dampVec(cam.position, follower, 6.0);
-            const lookMat = new THREE.Matrix4().lookAt(cam.position, suspectPos.clone().add(fwd.multiplyScalar(3)), up);
-            const qCam = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-            slerpQuatTo(cam, qCam, 6.0);
-            if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 800, area: new THREE.Vector3(90, 70, 90), speed: 80 });
-            if (this.currentGame.map) { this.currentGame.map.ensureStreetLights(); this.currentGame.map.setStreetLightsEnabled(true); this.currentGame.map.setStreetLightsMode('lights'); }
-            if (this.intro.t >= this.intro.dur[1]) this.nextIntroStep();
             return;
-        }
-
-        if (this.intro.step === 0) {
-            // Onboard helicopter shot (camera mounted near cockpit, with smooth damping)
+        } else if (this.intro.step === 2) {
+            // Hold briefly after the cut to avoid visible jitter as positions settle
+            if (this._stepFreeze && this._stepFreeze > 0) {
+                this._stepFreeze -= delta;
+                return;
+            }
+            // Helicopter overhead hover/flyby across the match area
             const helic = this._heli ? this._heli.group : null;
             if (!helic) { this.nextIntroStep(); return; }
-            // Animate heli from start -> mid during step 0
-            if (this._heli && this._heli.script) {
-                const pMove = ease(this.intro.t / this.intro.dur[0]);
-                const pos = this._heli.script.start.clone().lerp(this._heli.script.mid, pMove);
-                dampVec(this._heli.group.position, pos, 6.0);
-                // Smoothly orient helicopter toward forward path
-                const ahead = pos.clone().add(new THREE.Vector3(10, -1, -8));
-                const lookMat = new THREE.Matrix4().lookAt(this._heli.group.position, ahead, new THREE.Vector3(0, 1, 0));
-                const q = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-                slerpQuatTo(this._heli.group, q, 6.0);
-            }
-            const hePos = helic.position.clone();
-            // Camera offset in helicopter local space for stable framing
-            const camOffsetLocal = new THREE.Vector3(0.5, 0.8, 0.3); // slight right shoulder cam
-            const camOffsetWorld = camOffsetLocal.clone().applyQuaternion(helic.quaternion).add(hePos);
-            dampVec(cam.position, camOffsetWorld, 7.0);
-            const lookTarget = hePos.clone().add(new THREE.Vector3(0, 0.4, 1.6).applyQuaternion(helic.quaternion));
-            const lookMat = new THREE.Matrix4().lookAt(cam.position, lookTarget, new THREE.Vector3(0, 1, 0));
+            const center = new THREE.Vector3(0, 0, 0);
+            const hY = 85;
+            const rad = 100;
+            const pMove = ease(this.intro.t / this.intro.dur[2]);
+            const angle0 = -Math.PI * 0.25;
+            const angle1 = Math.PI * 0.35;
+            const ang = angle0 + (angle1 - angle0) * pMove;
+            const targetPos = new THREE.Vector3(Math.cos(ang) * rad, hY, Math.sin(ang) * rad);
+            dampVec(helic.position, targetPos, 4.5);
+            const look = center.clone().add(new THREE.Vector3(0, 10, 0));
+            const lookMatH = new THREE.Matrix4().lookAt(helic.position, look, new THREE.Vector3(0, 1, 0));
+            const qH = new THREE.Quaternion().setFromRotationMatrix(lookMatH);
+            slerpQuatTo(helic, qH, 4.5);
+            const camOffsetLocal = new THREE.Vector3(-6.0, 2.5, -6.0);
+            const camPos = camOffsetLocal.clone().applyQuaternion(helic.quaternion).add(helic.position);
+            dampVec(cam.position, camPos, 5.0);
+            const lookMat = new THREE.Matrix4().lookAt(cam.position, center.clone().add(new THREE.Vector3(0, 5, 0)), new THREE.Vector3(0, 1, 0));
             const qCam = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-            slerpQuatTo(cam, qCam, 7.0);
-            if (this.intro.t >= this.intro.dur[0]) this.nextIntroStep();
-            return;
-        }
-
-        if (this.intro.step === 1) {
-            // Police chase through outer city ring
-            if (!this._chase) {
-                this._chase = this.currentGame.map.getOrCreateChase();
-                // Initialize path params
-                this._chaseBaseRadius = 260;
-                this._chaseAmp = 24;
-                this._chaseTheta0 = -Math.PI * 0.75; // start near billboard side
-                this._chaseThetaSpan = Math.PI * 0.9; // sweep across ring
-                // Height slightly above ring floor (buildings at -50 base)
-                this._chaseY = -35;
+            slerpQuatTo(cam, qCam, 5.0);
+            if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 700, area: new THREE.Vector3(90, 70, 90), speed: 70 });
+            // Background chase exists but remains ambient
+            this.currentGame.map.getOrCreateChase();
+            if (this.intro.t >= this.intro.dur[2]) {
+                console.log('[Cinematic] Step 2 (overhead) complete; finishing intro');
+                this.nextIntroStep();
             }
-            const p = ease(this.intro.t / this.intro.dur[1]);
-            const theta = this._chaseTheta0 + p * this._chaseThetaSpan;
-            const radius = this._chaseBaseRadius + Math.sin(p * Math.PI * 4) * this._chaseAmp;
-            const aheadTheta = theta + 0.06;
-            // Compute positions
-            const toPos = (th) => new THREE.Vector3(Math.cos(th) * radius, this._chaseY, Math.sin(th) * radius);
-            const policePos = toPos(theta);
-            const suspectPos = toPos(theta + 0.04); // suspect slightly ahead
-            const aheadPos = toPos(aheadTheta);
-            // Update groups
-            this._chase.police.position.lerp(policePos, delta * 5);
-            this._chase.suspect.position.lerp(suspectPos, delta * 5);
-            this._chase.police.lookAt(aheadPos);
-            this._chase.suspect.lookAt(toPos(theta + 0.1));
-            // Siren pulse
-            const pulse = (Math.sin(performance.now() * 0.02) + 1) * 0.5; // 0..1
-            if (this._chase.sirenL) this._chase.sirenL.intensity = 1.5 + pulse * 3.0;
-            if (this._chase.sirenR) this._chase.sirenR.intensity = 3.0 - pulse * 3.0; // opposite phase
-
-            // Follow camera just behind police, offset to side
-            const fwd = aheadPos.clone().sub(policePos).normalize();
-            const up = new THREE.Vector3(0, 1, 0);
-            const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
-            const camTarget = policePos.clone()
-                .add(fwd.clone().multiplyScalar(-10))
-                .add(up.clone().multiplyScalar(3))
-                .add(right.clone().multiplyScalar(3));
-            cam.position.lerp(camTarget, delta * 3);
-            cam.lookAt(suspectPos.clone().add(fwd.multiplyScalar(3)));
-            // Keep gentle rain
-            if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 800, area: new THREE.Vector3(90, 70, 90), speed: 80 });
-            // Ensure street lights visible for chase
-            if (this.currentGame.map) { this.currentGame.map.ensureStreetLights(); this.currentGame.map.setStreetLightsEnabled(true); }
-            if (this.intro.t >= this.intro.dur[1]) this.nextIntroStep();
             return;
         }
+
+        // (Removed legacy onboard and chase-follow branches; using billboard vantage then overhead heli only)
 
         // Finish intro
-        this.intro.active = false;
-        cam.fov = this.intro.fovOrig;
-        cam.updateProjectionMatrix();
-        // Restore traffic spotlights to runtime preference
-        if (this.currentGame.map && typeof this.currentGame.map.setTrafficSpotlightsEnabled === 'function') {
-            const want = !(window.RIFT_PERF && window.RIFT_PERF.disableTrafficSpotlights);
-            this.currentGame.map.setTrafficSpotlightsEnabled(want);
-        }
-        // Disable rain and release helicopter scripting
-        if (this.currentGame.vfx) this.currentGame.vfx.enableRain(false);
-        if (this._heli) this._heli.scripted = false;
-        // Remove chase vehicles
-        if (this._chase) { this.currentGame.map.removeChase(); this._chase = null; }
-        // Apply configured street light mode after intro
-        if (this.currentGame.map && typeof this.currentGame.map.setStreetLightsMode === 'function') {
-            const mode = (window.RIFT_PERF && window.RIFT_PERF.streetLightsMode) || 'emissive';
-            this.currentGame.map.setStreetLightsMode(mode);
-        }
+        this.finishIntro(cam);
     }
 
     nextIntroStep() {
         this.intro.step++;
         this.intro.t = 0;
-        // Snap-to setup at transitions to avoid drifting frames
-        if (this.intro.step === 1) {
-            this.setupChaseStart(this.currentGame.camera.instance);
+        // If we've advanced beyond the last planned scene, finalize and return
+        if (this.intro.step >= this.intro.dur.length) {
+            const cam = this.currentGame?.camera?.instance;
+            if (cam) {
+                console.log('[Cinematic] nextIntroStep detected end; calling finishIntro');
+                this.finishIntro(cam);
+            }
+            return;
+        }
+
+        // Use glitch for a harder cut that hides priming
+        if (this.currentGame && typeof this.currentGame.triggerGlitch === 'function') {
+            this.currentGame.triggerGlitch(0.45, false);
+        }
+
+        // If entering step 1 (billboard), prime vantage and heli start
+        if (this.intro.step === 1 && this._heli && this.currentGame?.camera?.instance) {
+            const bb = (this.currentGame.map.billboards && this.currentGame.map.billboards[0]) ? this.currentGame.map.billboards[0] : null;
+            if (bb) {
+                const bbPos = bb.position.clone();
+                const vantage = bbPos.clone().add(new THREE.Vector3(0, -18, 75));
+                const cam = this.currentGame.camera.instance;
+                cam.position.copy(vantage);
+                cam.lookAt(bbPos.clone());
+            }
+            const helicStart = this._heli.script?.start || new THREE.Vector3(-130, 15, 60);
+            this._heli.group.position.copy(helicStart);
+            this._heli.group.lookAt(this._heli.script?.mid || new THREE.Vector3(0, 12, 25));
+            this._stepFreeze = 0.12;
+        }
+        // If entering step 2 (overhead), prime positions immediately for a visible change
+        if (this.intro.step === 2 && this._heli && this.currentGame?.camera?.instance) {
+            const helic = this._heli.group;
+            const center = new THREE.Vector3(0, 0, 0);
+            const hY = 85;
+            const rad = 100;
+            const angle0 = -Math.PI * 0.25;
+            const pos = new THREE.Vector3(Math.cos(angle0) * rad, hY, Math.sin(angle0) * rad);
+            helic.position.copy(pos);
+            helic.lookAt(center.clone().add(new THREE.Vector3(0, 10, 0)));
+            const cam = this.currentGame.camera.instance;
+            const camOffsetLocal = new THREE.Vector3(-6.0, 2.5, -6.0);
+            const camPos = camOffsetLocal.clone().applyQuaternion(helic.quaternion).add(helic.position);
+            cam.position.copy(camPos);
+            cam.lookAt(center.clone().add(new THREE.Vector3(0, 5, 0)));
+            // Freeze a few frames after cut to avoid visible lerp jitter
+            this._stepFreeze = 0.18;
+        }
+    }
+
+    finishIntro(cam) {
+        console.log('[Cinematic] finishIntro called');
+        this.intro.active = false;
+        if (cam) {
+            cam.fov = this.intro.fovOrig;
+            cam.updateProjectionMatrix();
+        }
+        if (this.currentGame?.map?.setTrafficSpotlightsEnabled) {
+            const want = !(window.RIFT_PERF && window.RIFT_PERF.disableTrafficSpotlights);
+            this.currentGame.map.setTrafficSpotlightsEnabled(want);
+        }
+        if (this.currentGame?.vfx) this.currentGame.vfx.enableRain(false);
+        if (this._heli) this._heli.scripted = false;
+        if (this._chase) { this.currentGame.map.removeChase(); this._chase = null; }
+        if (this.currentGame?.map?.setStreetLightsMode) {
+            const mode = (window.RIFT_PERF && window.RIFT_PERF.streetLightsMode) || 'emissive';
+            this.currentGame.map.setStreetLightsMode(mode);
+        }
+        if (this.currentGame?.setCinematicFilter) {
+            this.currentGame.setCinematicFilter(false);
+        }
+        if (this.currentGame?.fadeOutCinemaBars) {
+            this.currentGame.fadeOutCinemaBars(700);
+        } else if (this.currentGame?.setCinemaBars) {
+            this.currentGame.setCinemaBars(false);
         }
     }
 

@@ -20,6 +20,13 @@ import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUnifo
 import { RectAreaLightHelper } from 'three/addons/helpers/RectAreaLightHelper.js';
 import { GodRaysPass } from './GodRaysPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GlitchPass } from 'three/addons/postprocessing/GlitchPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
+import { SepiaShader } from 'three/addons/shaders/SepiaShader.js';
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { AnamorphicPass } from './AnamorphicPass.js';
 
 export class Game {
     constructor(options = {}) {
@@ -51,7 +58,7 @@ export class Game {
             this.renderer.setSize(window.innerWidth, window.innerHeight);
             this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
             this.renderer.shadowMap.enabled = true;
-            this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            this.renderer.shadowMap.type = THREE.PCFShadowMap;
             this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
             this.renderer.toneMappingExposure = 1.1;
@@ -62,9 +69,23 @@ export class Game {
         // Defaults favor visuals; toggled by Performance Mode.
         window.RIFT_PERF = window.RIFT_PERF || {
             enabled: false,
-            dpr: 2.0,
-            shadowMapSize: 2048,
-            shadowType: 'PCFSoft', // 'PCF' | 'PCFSoft'
+            dpr: 1.25,
+            shadowMapSize: 1024,
+            shadowType: 'PCF', // 'PCF' | 'PCFSoft'
+            shadowUpdateInterval: 2, // update shadow map every N frames (2 => ~30 fps)
+            shadowFrustumHalf: 190, // half-extent for dir light frustum
+            shadowNear: 20,
+            shadowFar: 400,
+            // DOF (cheap & subtle)
+            enableDOF: false,
+            dofFocus: 80,
+            dofAperture: 0.00008,
+            dofMaxBlur: 0.002,
+            // SSAO
+            enableSSAO: false,
+            ssaoRadius: 8,
+            ssaoMinDistance: 0.005,
+            ssaoMaxDistance: 0.1,
             disableProjectileLights: true,
             disableTrafficSpotlights: true,
             disableTrafficPointLights: true,
@@ -138,20 +159,22 @@ export class Game {
         dirLight.position.set(100, 300, 100); // Raised high
         dirLight.castShadow = true;
 
-        // High-res shadows (Optimized)
-        dirLight.shadow.mapSize.width = 2048;
-        dirLight.shadow.mapSize.height = 2048;
+        // Shadow map resolution (perf-aware)
+        dirLight.shadow.mapSize.width = window.RIFT_PERF.shadowMapSize || 1024;
+        dirLight.shadow.mapSize.height = window.RIFT_PERF.shadowMapSize || 1024;
 
         // Tighter shadow frustum for sharpness
-        dirLight.shadow.camera.near = 10;
-        dirLight.shadow.camera.far = 600; // Increased far plane
-        dirLight.shadow.camera.left = -200;
-        dirLight.shadow.camera.right = 200;
-        dirLight.shadow.camera.top = 200;
-        dirLight.shadow.camera.bottom = -200;
+        dirLight.shadow.camera.near = window.RIFT_PERF.shadowNear || 20;
+        dirLight.shadow.camera.far = window.RIFT_PERF.shadowFar || 400;
+        const hf = window.RIFT_PERF.shadowFrustumHalf || 190;
+        dirLight.shadow.camera.left = -hf;
+        dirLight.shadow.camera.right = hf;
+        dirLight.shadow.camera.top = hf;
+        dirLight.shadow.camera.bottom = -hf;
 
         // Bias to fix aliasing artifacts (acne/peter-panning)
         dirLight.shadow.bias = -0.0005;
+        if (dirLight.shadow.normalBias !== undefined) dirLight.shadow.normalBias = 0.02;
 
         this.scene.add(dirLight);
         this._dirLightRef = dirLight;
@@ -167,6 +190,7 @@ export class Game {
         lensflare.addElement(new LensflareElement(flareTexture, 120, 0.9));
         lensflare.addElement(new LensflareElement(flareTexture, 70, 1.0));
         dirLight.add(lensflare);
+        this._lensflareRef = lensflare;
 
 
 
@@ -226,8 +250,24 @@ export class Game {
             this._bloomPass = bloomPass;
 
             // 2. Final Composer (Mixes Scene + GodRays + Bloom)
-            this.finalComposer = new EffectComposer(this.renderer);
+            // Use HalfFloatType for HDR support (essential for Anamorphic flares on bright sources)
+            const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+                type: THREE.HalfFloatType,
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                stencilBuffer: false,
+                depthBuffer: true
+            });
+            this.finalComposer = new EffectComposer(this.renderer, renderTarget);
             this.finalComposer.addPass(renderScene);
+
+            // Optional SSAO (screen-space AO) for WebGL; cheaper than SSGI
+            this._ssaoPass = new SSAOPass(this.scene, this.camera.instance, window.innerWidth, window.innerHeight);
+            this._ssaoPass.kernelRadius = window.RIFT_PERF.ssaoRadius ?? 8;
+            this._ssaoPass.minDistance = window.RIFT_PERF.ssaoMinDistance ?? 0.005;
+            this._ssaoPass.maxDistance = window.RIFT_PERF.ssaoMaxDistance ?? 0.1;
+            this._ssaoPass.enabled = !!window.RIFT_PERF.enableSSAO;
+            this.finalComposer.addPass(this._ssaoPass);
 
             // God Rays
             const sunPos = new THREE.Vector3(100, 300, 100);
@@ -260,6 +300,11 @@ export class Game {
             this.finalComposer.addPass(mixPass);
             this._mixPass = mixPass;
 
+            // Anamorphic Flares (Sci-fi horizontal streaks)
+            const anamorphicPass = new AnamorphicPass(1.0, 1.2); // Strength, Threshold
+            this.finalComposer.addPass(anamorphicPass);
+            this._anamorphicPass = anamorphicPass;
+
             const outputPass = new OutputPass();
             this.finalComposer.addPass(outputPass);
 
@@ -270,7 +315,9 @@ export class Game {
             this.finalComposer = null;
             this._bloomPass = null;
             this._godRaysPass = null;
+            this._godRaysPass = null;
             this._mixPass = null;
+            this._anamorphicPass = null;
             this._sunMeshRef = null;
         }
 
@@ -316,10 +363,29 @@ export class Game {
                     const pos = this.champion?.mesh?.position?.clone() || new THREE.Vector3();
                     pos.y = 0.05;
                     this.vfx.createFloorPulse(pos, { color: 0x7f00c5, radius: 6.0, duration: 1.8, ringCount: 3, ringWidth: 0.12, pulseSpeed: 1.5, reflection: !!e.shiftKey, reflectionTexture: 256, reflectionBlur: 2.0, reflectionMix: 1.0 });
-                } catch {}
+                } catch { }
             }
         };
         window.addEventListener('keydown', this._onKeydown);
+
+        // Shadow update throttling (reduce shadow render passes)
+        this.renderer.shadowMap.autoUpdate = false;
+        this._shadowUpdateInterval = window.RIFT_PERF.shadowUpdateInterval || 2;
+        // Shadow update throttling (reduce shadow render passes)
+        this.renderer.shadowMap.autoUpdate = false;
+        this._shadowUpdateInterval = window.RIFT_PERF.shadowUpdateInterval || 2;
+        this._shadowFrame = 0;
+
+        // Projectile Light Pool (Simulate "Tiled Lighting" effect efficiently)
+        this.lightPool = [];
+        const poolSize = 12; // Max lights for projectiles
+        for (let i = 0; i < poolSize; i++) {
+            const pl = new THREE.PointLight(0xffffff, 2, 8);
+            pl.visible = false;
+            pl.castShadow = false; // Too expensive
+            this.scene.add(pl);
+            this.lightPool.push(pl);
+        }
 
         // Resize Handler
         this._onResize = () => this.onWindowResize();
@@ -330,6 +396,13 @@ export class Game {
 
         // Debug controls (lil-gui). Press 'G' to toggle visibility.
         this.debug = new DebugControls(this);
+    }
+
+    // External API to update billboard score on the sign
+    setScore(blue, red) {
+        if (this.map && typeof this.map.setBillboardScore === 'function') {
+            this.map.setBillboardScore(blue|0, red|0);
+        }
     }
 
     addProjectile(projectile) {
@@ -477,6 +550,16 @@ export class Game {
             this.fpsDiv.innerText = stats;
             this.frameCount = 0;
             this.lastTime = now;
+            // Enforce budgets once per second
+            this.enforcePerfBudget({ calls: r.render.calls, tris: r.render.triangles, dir, hemi, point, spot, rect, casters });
+        }
+
+        // Throttle shadow map updates
+        if (this._shadowUpdateInterval && this._shadowUpdateInterval > 0) {
+            this._shadowFrame++;
+            if (this._shadowFrame % this._shadowUpdateInterval === 0) {
+                this.renderer.shadowMap.needsUpdate = true;
+            }
         }
 
         // Update logic
@@ -528,12 +611,54 @@ export class Game {
                 this.projectiles.splice(i, 1);
             }
         }
+
+        // Update Light Pool
+        if (!window.RIFT_PERF.disableProjectileLights) {
+            this.updateProjectileLights();
+        } else {
+            // Ensure all off
+            for (const l of this.lightPool) l.visible = false;
+        }
+    }
+
+    // Best-practice runtime budget guardrails. Degrade gracefully when budgets are exceeded.
+    enforcePerfBudget({ calls, tris, dir, hemi, point, spot, rect, casters }) {
+        const PERF = window.RIFT_PERF || {};
+        // Triangle budget
+        if (tris > 4_000_000) {
+            // Lower DPR slightly to rescue fill rate
+            const dpr = Math.max(1.0, (PERF.dpr || 1.25) - 0.1);
+            if (dpr !== PERF.dpr) { PERF.dpr = dpr; this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, dpr)); }
+        }
+        // Draw call budget
+        if (calls > 2500) {
+            // Tighten particles
+            if (this.vfx && this.vfx.maxParticles > 800) this.vfx.setPerfConfig({ maxParticles: 800, trailModulo: Math.max(this.vfx.trailModulo, 3) });
+        }
+        // Light budget
+        const totalLights = (dir | 0) + (hemi | 0) + (point | 0) + (spot | 0) + (rect | 0);
+        if (totalLights > 64 || point > 32 || spot > 16) {
+            // Disable traffic lights and switch street lights to emissive
+            PERF.disableTrafficPointLights = true;
+            if (this.map?.setTrafficPointLightsEnabled) this.map.setTrafficPointLightsEnabled(false);
+            PERF.streetLightsMode = 'emissive';
+            if (this.map?.setStreetLightsMode) { this.map.ensureStreetLights(); this.map.setStreetLightsMode('emissive'); this.map.setStreetLightsEnabled(true); }
+        }
+        // If still high, disable tower crystal light
+        if (point > 40) {
+            PERF.disableTowerPointLights = true;
+            if (this.map?.towers) this.map.towers.forEach(t => t?.setCrystalLightEnabled?.(false));
+        }
     }
 
     render() {
         // If post-processing is disabled (performance mode), render raw
         if (window.RIFT_PERF.disablePost || !this.finalComposer || !this.bloomComposer) {
             this.renderer.render(this.scene, this.camera.instance);
+            if (!this._firstFrameRendered) {
+                this._firstFrameRendered = true;
+                try { window.dispatchEvent(new CustomEvent('rift:ready')); } catch { }
+            }
             return;
         }
 
@@ -548,6 +673,10 @@ export class Game {
         this.finalComposer.render();
         // Restore
         cam.layers.mask = prevMask;
+        if (!this._firstFrameRendered) {
+            this._firstFrameRendered = true;
+            try { window.dispatchEvent(new CustomEvent('rift:ready')); } catch { }
+        }
     }
 
     dispose() {
@@ -565,7 +694,7 @@ export class Game {
 
         // Dispose debug gui
         if (this.debug && this.debug.gui && typeof this.debug.gui.destroy === 'function') {
-            try { this.debug.gui.destroy(); } catch {}
+            try { this.debug.gui.destroy(); } catch { }
         }
 
         // Dispose VFX overlay and particles
@@ -577,14 +706,14 @@ export class Game {
         if (this.finalComposer || this.bloomComposer) {
             if (this._sunMeshRef) {
                 this.scene.remove(this._sunMeshRef);
-                try { this._sunMeshRef.geometry.dispose(); } catch {}
-                try { this._sunMeshRef.material.dispose(); } catch {}
+                try { this._sunMeshRef.geometry.dispose(); } catch { }
+                try { this._sunMeshRef.material.dispose(); } catch { }
                 this._sunMeshRef = null;
             }
             const disposeComposer = (comp) => {
                 if (!comp) return;
-                try { if (comp.renderTarget1) comp.renderTarget1.dispose(); } catch {}
-                try { if (comp.renderTarget2) comp.renderTarget2.dispose(); } catch {}
+                try { if (comp.renderTarget1) comp.renderTarget1.dispose(); } catch { }
+                try { if (comp.renderTarget2) comp.renderTarget2.dispose(); } catch { }
             };
             disposeComposer(this.bloomComposer);
             disposeComposer(this.finalComposer);
@@ -601,8 +730,8 @@ export class Game {
         // Dispose starfield
         if (this._starMeshRef) {
             this.scene.remove(this._starMeshRef);
-            try { this._starMeshRef.geometry.dispose(); } catch {}
-            try { this._starMeshRef.material.dispose(); } catch {}
+            try { this._starMeshRef.geometry.dispose(); } catch { }
+            try { this._starMeshRef.material.dispose(); } catch { }
             this._starMeshRef = null;
         }
         this.scene.clear();
@@ -614,6 +743,12 @@ export class Game {
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         if (this.finalComposer) this.finalComposer.setSize(window.innerWidth, window.innerHeight);
         if (this.bloomComposer) this.bloomComposer.setSize(window.innerWidth, window.innerHeight);
+        if (this._ssaoPass) this._ssaoPass.setSize(window.innerWidth, window.innerHeight);
+        if (this._dofPass && this._dofPass.renderTargetDepth) {
+            this._dofPass.renderTargetDepth.setSize(window.innerWidth, window.innerHeight);
+            this._dofPass.renderTargetColor.setSize(window.innerWidth, window.innerHeight);
+        }
+        if (this._anamorphicPass) this._anamorphicPass.setSize(window.innerWidth, window.innerHeight);
     }
 
     // Apply current window.RIFT_PERF settings without overriding them.
@@ -659,6 +794,30 @@ export class Game {
         if (this._mixPass && this._mixPass.uniforms && this._mixPass.uniforms.bloomStrength) {
             if (typeof PERF.bloomMixStrength === 'number') this._mixPass.uniforms.bloomStrength.value = PERF.bloomMixStrength;
         }
+        if (this._ssaoPass) {
+            this._ssaoPass.enabled = !!PERF.enableSSAO && !PERF.disablePost;
+            if (typeof PERF.ssaoRadius === 'number') this._ssaoPass.kernelRadius = PERF.ssaoRadius;
+            if (typeof PERF.ssaoMinDistance === 'number') this._ssaoPass.minDistance = PERF.ssaoMinDistance;
+            if (typeof PERF.ssaoMaxDistance === 'number') this._ssaoPass.maxDistance = PERF.ssaoMaxDistance;
+        }
+        if (this._dofPass) {
+            this._dofPass.enabled = !!PERF.enableDOF && !PERF.disablePost;
+            const mat = this._dofPass.materialBokeh; // internal
+            if (this._dofPass.uniforms) {
+                // Some builds expose uniforms directly
+                if (typeof PERF.dofFocus === 'number') this._dofPass.uniforms['focus'].value = PERF.dofFocus;
+                if (typeof PERF.dofAperture === 'number') this._dofPass.uniforms['aperture'].value = PERF.dofAperture;
+                if (typeof PERF.dofMaxBlur === 'number') this._dofPass.uniforms['maxblur'].value = PERF.dofMaxBlur;
+            }
+            if (mat && mat.uniforms) {
+                if (typeof PERF.dofFocus === 'number') mat.uniforms['focus'].value = PERF.dofFocus;
+                if (typeof PERF.dofAperture === 'number') mat.uniforms['aperture'].value = PERF.dofAperture;
+                if (typeof PERF.dofMaxBlur === 'number') mat.uniforms['maxblur'].value = PERF.dofMaxBlur;
+            }
+        }
+        if (this._anamorphicPass) {
+            this._anamorphicPass.enabled = !PERF.disablePost;
+        }
         // Tone mapping: when post is on, renderer should not re-tone-map
         this.renderer.toneMapping = PERF.disablePost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
         // VFX
@@ -693,6 +852,15 @@ export class Game {
             this._bloomPass = null;
             this._godRaysPass = null;
             this._mixPass = null;
+            this._ssaoPass = null;
+            this._glitchPass = null;
+            this._anamorphicPass = null;
+            this._dofPass = null;
+        }
+
+        // Lens flare only when post is on and allowed
+        if (this._lensflareRef) {
+            this._lensflareRef.visible = !PERF.disablePost;
         }
     }
 
@@ -708,8 +876,16 @@ export class Game {
         this.bloomComposer.addPass(bloomPass);
         this._bloomPass = bloomPass;
 
-        this.finalComposer = new EffectComposer(this.renderer);
+        this.finalComposer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType }));
         this.finalComposer.addPass(renderScene);
+
+        // Optional SSAO (screen-space AO) for WebGL; cheaper than SSGI
+        this._ssaoPass = new SSAOPass(this.scene, this.camera.instance, window.innerWidth, window.innerHeight);
+        this._ssaoPass.kernelRadius = window.RIFT_PERF.ssaoRadius ?? 8;
+        this._ssaoPass.minDistance = window.RIFT_PERF.ssaoMinDistance ?? 0.005;
+        this._ssaoPass.maxDistance = window.RIFT_PERF.ssaoMaxDistance ?? 0.1;
+        this._ssaoPass.enabled = !!window.RIFT_PERF.enableSSAO;
+        this.finalComposer.addPass(this._ssaoPass);
 
         const sunPos = new THREE.Vector3(100, 300, 100);
         const sunGeo = new THREE.SphereGeometry(60, 64, 64);
@@ -736,11 +912,171 @@ export class Game {
         mixPass.needsSwap = true;
         this.finalComposer.addPass(mixPass);
         this._mixPass = mixPass;
+
+        // Subtle Depth-of-Field (cheap Bokeh)
+        const dofParams = {
+            focus: window.RIFT_PERF.dofFocus ?? 80,
+            aperture: window.RIFT_PERF.dofAperture ?? 0.00008,
+            maxblur: window.RIFT_PERF.dofMaxBlur ?? 0.002,
+            width: window.innerWidth,
+            height: window.innerHeight
+        };
+        this._dofPass = new BokehPass(this.scene, this.camera.instance, dofParams);
+        this._dofPass.enabled = !!window.RIFT_PERF.enableDOF;
+        this.finalComposer.addPass(this._dofPass);
+
+        // Cinematic color/grain/vignette (disabled by default; toggled during helicopter shots)
+        this._sepiaPass = new ShaderPass(SepiaShader);
+        this._sepiaPass.enabled = false;
+        this._sepiaPass.uniforms['amount'].value = 0.35;
+        this.finalComposer.addPass(this._sepiaPass);
+
+        this._filmPass = new FilmPass(0.2, false);
+        this._filmPass.enabled = false;
+        this.finalComposer.addPass(this._filmPass);
+
+        this._vignettePass = new ShaderPass(VignetteShader);
+        this._vignettePass.enabled = false;
+        this._vignettePass.uniforms['offset'].value = 1.2;
+        this._vignettePass.uniforms['darkness'].value = 0.6;
+        this.finalComposer.addPass(this._vignettePass);
+
+        // Anamorphic Flares
+        const anamorphicPass = new AnamorphicPass(1.0, 1.2); // Strength, Threshold
+        this.finalComposer.addPass(anamorphicPass);
+        this._anamorphicPass = anamorphicPass;
+
+        // Glitch transition pass (disabled by default)
+        this._glitchPass = new GlitchPass();
+        this._glitchPass.enabled = false;
+        this.finalComposer.addPass(this._glitchPass);
         const outputPass = new OutputPass();
         this.finalComposer.addPass(outputPass);
         this.composer = this.finalComposer;
     }
 
+    triggerGlitch(duration = 0.45, wild = false) {
+        // Ensure post is enabled
+        const prevPostDisabled = !!window.RIFT_PERF.disablePost;
+        if (prevPostDisabled) {
+            window.RIFT_PERF.disablePost = false;
+            this.applyPerfSettings();
+        }
+        if (!this._glitchPass) return;
+        this._glitchPass.goWild = !!wild;
+        this._glitchPass.enabled = true;
+        setTimeout(() => {
+            if (this._glitchPass) this._glitchPass.enabled = false;
+            if (prevPostDisabled) {
+                window.RIFT_PERF.disablePost = true;
+                this.applyPerfSettings();
+            }
+        }, Math.max(100, duration * 1000));
+    }
+
+    // Soft crossfade (to black and back) that does not require post-processing
+    crossfade(totalDuration = 0.6, color = '#000000', midpoint = 0.5) {
+        if (!this._fadeOverlay) {
+            const ov = document.createElement('div');
+            ov.style.position = 'fixed';
+            ov.style.left = '0';
+            ov.style.top = '0';
+            ov.style.width = '100%';
+            ov.style.height = '100%';
+            ov.style.pointerEvents = 'none';
+            ov.style.background = color;
+            ov.style.opacity = '0';
+            ov.style.transition = 'none';
+            ov.style.zIndex = '2000';
+            ov.style.display = 'none';
+            document.body.appendChild(ov);
+            this._fadeOverlay = ov;
+        }
+        const ov = this._fadeOverlay;
+        ov.style.background = color;
+        ov.style.display = 'block';
+        let start = null;
+        const mid = Math.max(0.1, Math.min(0.9, midpoint));
+        const dur = Math.max(0.1, totalDuration);
+        const animate = (ts) => {
+            if (start === null) start = ts;
+            const t = Math.min(1, (ts - start) / (dur * 1000));
+            // ease in/out
+            const ease = (x) => x * x * (3 - 2 * x);
+            let a;
+            if (t < mid) {
+                a = ease(t / mid); // fade to black
+            } else {
+                a = ease(1 - (t - mid) / (1 - mid)); // fade back
+            }
+            ov.style.opacity = String(a);
+            if (t < 1) {
+                requestAnimationFrame(animate);
+            } else {
+                ov.style.display = 'none';
+            }
+        };
+        requestAnimationFrame(animate);
+    }
+
+    setCinemaBars(enabled) {
+        if (!this._cinemaOverlay) {
+            const overlay = document.createElement('div');
+            overlay.style.position = 'fixed';
+            overlay.style.left = '0';
+            overlay.style.top = '0';
+            overlay.style.width = '100%';
+            overlay.style.height = '100%';
+            overlay.style.pointerEvents = 'none';
+            // Keep bars below UI overlays (GUI z-index 3000) but above the canvas
+            overlay.style.zIndex = '1200';
+            overlay.style.opacity = '1';
+            overlay.style.transition = 'opacity 400ms ease';
+            const top = document.createElement('div');
+            top.style.position = 'absolute';
+            top.style.left = '0';
+            top.style.top = '0';
+            top.style.width = '100%';
+            top.style.height = '8%';
+            top.style.background = 'rgba(0,0,0,0.95)';
+            const bottom = document.createElement('div');
+            bottom.style.position = 'absolute';
+            bottom.style.left = '0';
+            bottom.style.bottom = '0';
+            bottom.style.width = '100%';
+            bottom.style.height = '8%';
+            bottom.style.background = 'rgba(0,0,0,0.95)';
+            overlay.appendChild(top);
+            overlay.appendChild(bottom);
+            document.body.appendChild(overlay);
+            this._cinemaOverlay = overlay;
+        }
+        this._cinemaOverlay.style.display = enabled ? 'block' : 'none';
+        this._cinemaOverlay.style.opacity = enabled ? '1' : '0';
+    }
+
+    setCinematicFilter(enabled) {
+        const prevPostDisabled = !!window.RIFT_PERF.disablePost;
+        if (enabled && prevPostDisabled) {
+            window.RIFT_PERF.disablePost = false;
+            this.applyPerfSettings();
+        }
+        if (this._sepiaPass) this._sepiaPass.enabled = !!enabled;
+        if (this._filmPass) this._filmPass.enabled = !!enabled;
+        if (this._vignettePass) this._vignettePass.enabled = !!enabled;
+        if (!enabled && prevPostDisabled) {
+            window.RIFT_PERF.disablePost = true;
+            this.applyPerfSettings();
+        }
+    }
+
+    fadeOutCinemaBars(duration = 600) {
+        if (!this._cinemaOverlay) return;
+        const ov = this._cinemaOverlay;
+        ov.style.transition = `opacity ${Math.max(100, duration)}ms ease`;
+        ov.style.opacity = '0';
+        setTimeout(() => { ov.style.display = 'none'; }, Math.max(120, duration + 40));
+    }
     gameOver(winner) {
         // Simple overlay
         const div = document.createElement('div');
@@ -784,7 +1120,7 @@ export class Game {
 
     createStarfield() {
         const starsGeometry = new THREE.BufferGeometry();
-        const starsCount = 5000;
+        const starsCount = window.RIFT_PERF && window.RIFT_PERF.enabled ? 2000 : 3000;
         const posArray = new Float32Array(starsCount * 3);
 
         for (let i = 0; i < starsCount * 3; i += 3) {
@@ -870,6 +1206,46 @@ export class Game {
             const want = !window.RIFT_PERF.disableTowerPointLights;
             for (const t of this.map.towers) {
                 if (t && typeof t.setCrystalLightEnabled === 'function') t.setCrystalLightEnabled(want);
+            }
+        }
+    }
+
+
+    updateProjectileLights() {
+        if (!this.projectiles.length) {
+            for (const l of this.lightPool) l.visible = false;
+            return;
+        }
+
+        // 1. Find candidates (active projectiles)
+        const camPos = this.camera.instance.position;
+
+        // Create a lightweight list of { proj, distSq }
+        const candidates = [];
+        for (const p of this.projectiles) {
+            if (!p.active) continue;
+            const d2 = p.position.distanceToSquared(camPos);
+            if (d2 < 2500) { // 50m range check
+                candidates.push({ p, d2 });
+            }
+        }
+
+        // Sort by distance (ascending)
+        candidates.sort((a, b) => a.d2 - b.d2);
+
+        // Assign lights
+        const count = Math.min(candidates.length, this.lightPool.length);
+        for (let i = 0; i < this.lightPool.length; i++) {
+            const light = this.lightPool[i];
+            if (i < count) {
+                const { p } = candidates[i];
+                light.visible = true;
+                light.position.copy(p.position);
+                light.color.set(p.color);
+                // Pulse intensity slightly for "alive" feel
+                light.intensity = 2.0 + Math.sin(this.gameTime * 10 + i) * 0.5;
+            } else {
+                light.visible = false;
             }
         }
     }

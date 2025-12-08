@@ -523,8 +523,15 @@ export class VFXManager {
     }
 
     // Public API: create a soft pulsing glow/rings on the ground for ability telegraphs
-    createFloorPulse(position, { color = 0x74ccf4, radius = 6.0, duration = 1.6, ringCount = 2, ringWidth = 0.12, pulseSpeed = 1.6 } = {}) {
-        const fx = new FloorAbility(this.scene, position, { color, radius, duration, ringCount, ringWidth, pulseSpeed });
+    createFloorPulse(position, { color = 0x74ccf4, radius = 6.0, duration = 1.6, ringCount = 2, ringWidth = 0.12, pulseSpeed = 1.6, reflection = false, reflectionTexture = 256, reflectionBlur = 2.0, reflectionMix = 1.0 } = {}) {
+        // Limit reflective pulses to avoid many reflectors alive at once (GPU RT budget)
+        let allowReflection = !!reflection;
+        if (allowReflection) {
+            let activeReflectors = 0;
+            for (const fa of this.floorAbilities) if (fa.reflector) activeReflectors++;
+            if (activeReflectors >= 2) allowReflection = false; // degrade gracefully
+        }
+        const fx = new FloorAbility(this.scene, position, { color, radius, duration, ringCount, ringWidth, pulseSpeed, reflection: allowReflection, reflectionTexture, reflectionBlur, reflectionMix });
         this.floorAbilities.push(fx);
         return fx;
     }

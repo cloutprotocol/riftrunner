@@ -11,6 +11,7 @@ export class GUI {
         this.container.style.width = '100%';
         this.container.style.height = '100%';
         this.container.style.pointerEvents = 'none'; // Let clicks pass through to canvas
+        this.container.style.zIndex = '3000'; // Always above cinematic filters/bars overlays
         document.body.appendChild(this.container);
 
         this.createDeathScreen();

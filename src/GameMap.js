@@ -497,34 +497,11 @@ export class GameMap {
     createBillboards() {
         const geometry = new THREE.PlaneGeometry(80, 40); // Giant
 
-        // Procedural texture
+        // Procedural texture driven by drawBillboard()
         const canvas = document.createElement('canvas');
         canvas.width = 512;
         canvas.height = 256;
         const ctx = canvas.getContext('2d');
-
-        // Background
-        ctx.fillStyle = '#050011';
-        ctx.fillRect(0, 0, 512, 256);
-
-        // Text
-        ctx.textAlign = 'center';
-        ctx.shadowColor = '#aa00ff';
-        ctx.shadowBlur = 30;
-
-        ctx.font = 'bold 60px sans-serif';
-        ctx.fillStyle = '#e0aaff';
-        ctx.fillText('RIFT', 256, 100);
-
-        ctx.font = '900 90px sans-serif';
-        ctx.fillStyle = '#aa00ff';
-        ctx.fillText('RUNNERS', 256, 190);
-
-        // Border
-        ctx.strokeStyle = '#aa00ff';
-        ctx.lineWidth = 8;
-        ctx.strokeRect(4, 4, 504, 248);
-
         const tex = new THREE.CanvasTexture(canvas);
         const mat = new THREE.MeshBasicMaterial({
             map: tex,
@@ -541,6 +518,75 @@ export class GameMap {
         mesh.layers.enable(1); // Bloom
         this.scene.add(mesh);
         this.billboards.push(mesh);
+
+        // Billboard state & initial draw
+        this._billboard = { mesh, canvas, ctx, texture: tex, t: 0, blue: 0, red: 0, _acc: 0 };
+        this.drawBillboard(0);
+    }
+
+    drawBillboard(time = 0) {
+        if (!this._billboard) return;
+        const { canvas, ctx, texture, blue, red } = this._billboard;
+        const W = canvas.width, H = canvas.height;
+        ctx.clearRect(0, 0, W, H);
+
+        // Dark base
+        const bgGrad = ctx.createLinearGradient(0, 0, W, 0);
+        bgGrad.addColorStop(0.0, '#082235');
+        bgGrad.addColorStop(0.5, '#0a0f16');
+        bgGrad.addColorStop(1.0, '#350b0b');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Moving stripes red/blue
+        const stripeW = 20; const speed = 60; const offB = (time * speed) % (stripeW * 2);
+        // Left (blue)
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W/2, H); ctx.clip();
+        for (let x = -W; x < W; x += stripeW * 2) {
+            ctx.fillStyle = 'rgba(40,150,255,0.25)';
+            ctx.beginPath();
+            ctx.moveTo(x + offB, 0); ctx.lineTo(x + offB + stripeW, 0);
+            ctx.lineTo(x + offB + stripeW + 50, H); ctx.lineTo(x + offB + 50, H); ctx.fill();
+        }
+        ctx.restore();
+        // Right (red)
+        const offR = ((-time) * speed) % (stripeW * 2);
+        ctx.save(); ctx.beginPath(); ctx.rect(W/2, 0, W/2, H); ctx.clip();
+        for (let x = -W; x < W; x += stripeW * 2) {
+            ctx.fillStyle = 'rgba(255,60,60,0.25)';
+            ctx.beginPath();
+            ctx.moveTo(x + offR, 0); ctx.lineTo(x + offR + stripeW, 0);
+            ctx.lineTo(x + offR + stripeW + 50, H); ctx.lineTo(x + offR + 50, H); ctx.fill();
+        }
+        ctx.restore();
+
+        // Title
+        ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10;
+        ctx.font = '900 64px sans-serif'; ctx.fillStyle = '#ffffff';
+        ctx.fillText('RIFT RUNNERS', W/2, 96);
+        ctx.shadowBlur = 0;
+
+        // Scoreboard box
+        const boxW = 220, boxH = 70, boxX = (W-boxW)/2, boxY = H - boxH - 28;
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(boxX, boxY, boxW, boxH);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3; ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+        // Scores
+        const fmt = (n) => String(Math.max(0, Math.min(99, n))).padStart(2, '0');
+        ctx.font = '900 48px monospace';
+        ctx.fillStyle = '#2aa0ff'; ctx.fillText(fmt(blue), W/2 - 40, boxY + 50);
+        ctx.fillStyle = '#ff3b3b'; ctx.fillText(fmt(red),  W/2 + 40, boxY + 50);
+        ctx.fillStyle = '#ffffff'; ctx.font = '900 32px monospace'; ctx.fillText('-', W/2, boxY + 48);
+
+        texture.needsUpdate = true;
+    }
+
+    setBillboardScore(blue, red) {
+        if (!this._billboard) return;
+        this._billboard.blue = blue | 0;
+        this._billboard.red = red | 0;
+        this.drawBillboard(this._billboard.t || 0);
     }
 
     createTraffic() {
@@ -687,7 +733,17 @@ export class GameMap {
         const tail = new THREE.PointLight(0xff2200, 2.0, 18); tail.position.set(0, 0.6, -2.2); suspect.add(tail);
 
         this.scene.add(police); this.scene.add(suspect);
-        this.chase = { police, suspect, sirenL, sirenR };
+        // Background chase state (circles outer ring)
+        this.chase = {
+            police,
+            suspect,
+            sirenL,
+            sirenR,
+            theta: -Math.PI * 0.75,
+            radius: 260,
+            speed: 0.35, // radians/sec
+            y: -35
+        };
         return this.chase;
     }
 
@@ -751,6 +807,30 @@ export class GameMap {
                 }
                 t.lastPos.copy(t.group.position);
             });
+        }
+        
+        // Background police chase (optional)
+        if (this.chase) {
+            const c = this.chase;
+            c.theta += c.speed * delta;
+            const toPos = (th) => new THREE.Vector3(Math.cos(th) * c.radius, c.y, Math.sin(th) * c.radius);
+            const policePos = toPos(c.theta);
+            const suspectPos = toPos(c.theta + 0.04);
+            const aheadPos = toPos(c.theta + 0.06);
+            c.police.position.lerp(policePos, 1.0); // steady follow
+            c.suspect.position.lerp(suspectPos, 1.0);
+            c.police.lookAt(aheadPos);
+            c.suspect.lookAt(toPos(c.theta + 0.1));
+        }
+
+        // Animate billboard background subtly
+        if (this._billboard) {
+            this._billboard.t = (this._billboard.t || 0) + delta;
+            this._billboard._acc = (this._billboard._acc || 0) + delta;
+            if (this._billboard._acc >= 1/30) {
+                this._billboard._acc = 0;
+                this.drawBillboard(this._billboard.t);
+            }
         }
     }
 

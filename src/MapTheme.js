@@ -49,8 +49,8 @@ export const MapTheme = {
     // Helper to create a procedural Tech/Grid texture
     createTechTexture() {
         const canvas = document.createElement('canvas');
-        canvas.width = 512;
-        canvas.height = 512;
+        canvas.width = 256;
+        canvas.height = 256;
         const ctx = canvas.getContext('2d');
 
         // Dark background
@@ -60,9 +60,9 @@ export const MapTheme = {
         // Grid lines
         ctx.strokeStyle = '#333333';
         ctx.lineWidth = 2;
-        const step = 64;
+        const step = 32;
 
-        for (let i = 0; i <= 512; i += step) {
+        for (let i = 0; i <= 256; i += step) {
             ctx.beginPath();
             ctx.moveTo(i, 0);
             ctx.lineTo(i, 512);
@@ -76,11 +76,11 @@ export const MapTheme = {
 
         // Random tech panels
         ctx.fillStyle = '#222222';
-        for (let i = 0; i < 20; i++) {
-            const x = Math.floor(Math.random() * 8) * 64;
-            const y = Math.floor(Math.random() * 8) * 64;
-            const w = Math.floor(Math.random() * 2 + 1) * 64;
-            const h = Math.floor(Math.random() * 2 + 1) * 64;
+        for (let i = 0; i < 16; i++) {
+            const x = Math.floor(Math.random() * 8) * 32;
+            const y = Math.floor(Math.random() * 8) * 32;
+            const w = Math.floor(Math.random() * 2 + 1) * 32;
+            const h = Math.floor(Math.random() * 2 + 1) * 32;
             ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
         }
 
@@ -88,6 +88,9 @@ export const MapTheme = {
         texture.wrapS = THREE.RepeatWrapping;
         texture.wrapT = THREE.RepeatWrapping;
         texture.repeat.set(4, 4);
+        texture.generateMipmaps = false;
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
         return texture;
     }
 };

@@ -31,6 +31,14 @@ export class DebugControls {
             exposure: this.game.renderer.toneMappingExposure ?? 1.1,
             godRaysEnabled: this.game._godRaysPass ? this.game._godRaysPass.enabled : true,
             godRaysIntensity: this.game._godRaysPass ? (this.game._godRaysPass.godrayCombineUniforms?.fGodRayIntensity?.value ?? 0.5) : 0.5,
+            ssaoEnabled: !!(window.RIFT_PERF && window.RIFT_PERF.enableSSAO),
+            ssaoRadius: window.RIFT_PERF?.ssaoRadius ?? 8,
+            ssaoMinDistance: window.RIFT_PERF?.ssaoMinDistance ?? 0.005,
+            ssaoMaxDistance: window.RIFT_PERF?.ssaoMaxDistance ?? 0.1,
+            dofEnabled: !!(window.RIFT_PERF && window.RIFT_PERF.enableDOF),
+            dofFocus: window.RIFT_PERF?.dofFocus ?? 80,
+            dofAperture: window.RIFT_PERF?.dofAperture ?? 0.00008,
+            dofMaxBlur: window.RIFT_PERF?.dofMaxBlur ?? 0.002,
         };
 
         fPost.add(postParams, 'postEnabled').name('Enable Post').onChange((v) => {
@@ -70,6 +78,32 @@ export class DebugControls {
                 window.RIFT_PERF.bloomStrength = ns;
                 this.game._bloomPass.strength = ns;
             }
+        });
+        // SSAO
+        fPost.add(postParams, 'ssaoEnabled').name('SSAO').onChange((v) => {
+            window.RIFT_PERF.enableSSAO = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'ssaoRadius', 1, 16, 1).name('SSAO Radius').onChange((v) => {
+            window.RIFT_PERF.ssaoRadius = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'ssaoMinDistance', 0.001, 0.05, 0.001).name('SSAO MinDist').onChange((v) => {
+            window.RIFT_PERF.ssaoMinDistance = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'ssaoMaxDistance', 0.05, 0.5, 0.01).name('SSAO MaxDist').onChange((v) => {
+            window.RIFT_PERF.ssaoMaxDistance = v; this.game.applyPerfSettings();
+        });
+        // Depth of Field (cheap)
+        fPost.add(postParams, 'dofEnabled').name('Depth of Field').onChange((v) => {
+            window.RIFT_PERF.enableDOF = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'dofFocus', 10, 200, 1).name('DOF Focus').onChange((v) => {
+            window.RIFT_PERF.dofFocus = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'dofAperture', 0.00001, 0.0003, 0.00001).name('DOF Aperture').onChange((v) => {
+            window.RIFT_PERF.dofAperture = v; this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'dofMaxBlur', 0.0, 0.01, 0.0005).name('DOF MaxBlur').onChange((v) => {
+            window.RIFT_PERF.dofMaxBlur = v; this.game.applyPerfSettings();
         });
         fPost.add(postParams, 'godRaysIntensity', 0.0, 2.0, 0.01).name('Rays Intensity').onChange((v) => {
             if (this.game._godRaysPass && this.game._godRaysPass.godrayCombineUniforms) {
@@ -115,8 +149,12 @@ export class DebugControls {
         const perfParams = {
             perfMode: !!this.game.performanceMode,
             pixelRatio: PERF.dpr ?? 2.0,
-            shadowType: PERF.shadowType || 'PCFSoft',
-            shadowMapSize: PERF.shadowMapSize || 2048,
+            shadowType: PERF.shadowType || 'PCF',
+            shadowMapSize: PERF.shadowMapSize || 1024,
+            shadowUpdateInterval: PERF.shadowUpdateInterval || 2,
+            shadowFrustumHalf: PERF.shadowFrustumHalf || 190,
+            shadowNear: PERF.shadowNear || 20,
+            shadowFar: PERF.shadowFar || 400,
             projectileLights: !(PERF.disableProjectileLights),
             trafficSpotlights: !(PERF.disableTrafficSpotlights),
             trailModulo: this.game.vfx?.trailModulo ?? 1,
@@ -133,6 +171,19 @@ export class DebugControls {
         });
         fPerf.add(perfParams, 'shadowMapSize', [512, 1024, 1536, 2048]).onChange((v) => {
             window.RIFT_PERF.shadowMapSize = Number(v); this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'shadowUpdateInterval', 1, 6, 1).name('Shadow Update N').onChange((v) => {
+            window.RIFT_PERF.shadowUpdateInterval = v; this.game.applyPerfSettings();
+        });
+        // Frustum tuning (dir light)
+        fPerf.add(perfParams, 'shadowFrustumHalf', 120, 220, 1).name('Shadow Half Extent').onChange((v) => {
+            window.RIFT_PERF.shadowFrustumHalf = v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'shadowNear', 5, 50, 1).name('Shadow Near').onChange((v) => {
+            window.RIFT_PERF.shadowNear = v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'shadowFar', 200, 600, 10).name('Shadow Far').onChange((v) => {
+            window.RIFT_PERF.shadowFar = v; this.game.applyPerfSettings();
         });
         fPerf.add(perfParams, 'projectileLights').name('Projectile Lights').onChange((v) => {
             window.RIFT_PERF.disableProjectileLights = !v; this.game.applyPerfSettings();
