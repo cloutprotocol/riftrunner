@@ -37,8 +37,8 @@ export class Game {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x000511); // Void Black
 
-        // Dense Fog for "Void" effect
-        this.scene.fog = new THREE.FogExp2(0x000511, 0.0015);
+        // Fog tuned to latest settings
+        this.scene.fog = new THREE.FogExp2(0x054f61, 0.0003);
 
         // Initialize RectAreaLight
         RectAreaLightUniformsLib.init();
@@ -49,7 +49,7 @@ export class Game {
             // Ensure tone mapping is set if reusing renderer
             this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            this.renderer.toneMappingExposure = 1.1;
+            this.renderer.toneMappingExposure = 1.4;
         } else {
             this.renderer = new THREE.WebGLRenderer({
                 antialias: true,
@@ -61,7 +61,7 @@ export class Game {
             this.renderer.shadowMap.type = THREE.PCFShadowMap;
             this.renderer.outputColorSpace = THREE.SRGBColorSpace;
             this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-            this.renderer.toneMappingExposure = 1.1;
+            this.renderer.toneMappingExposure = 1.4;
             this.container.appendChild(this.renderer.domElement);
         }
 
@@ -69,7 +69,7 @@ export class Game {
         // Defaults favor visuals; toggled by Performance Mode.
         window.RIFT_PERF = window.RIFT_PERF || {
             enabled: false,
-            dpr: 1.25,
+            dpr: 1.1,
             shadowMapSize: 1024,
             shadowType: 'PCF', // 'PCF' | 'PCFSoft'
             shadowUpdateInterval: 2, // update shadow map every N frames (2 => ~30 fps)
@@ -77,25 +77,27 @@ export class Game {
             shadowNear: 20,
             shadowFar: 400,
             // DOF (cheap & subtle)
-            enableDOF: false,
-            dofFocus: 80,
-            dofAperture: 0.00008,
-            dofMaxBlur: 0.002,
+            enableDOF: true,
+            dofFocus: 118,
+            dofAperture: 0.00001,
+            dofMaxBlur: 0.0065,
             // SSAO
-            enableSSAO: false,
-            ssaoRadius: 8,
-            ssaoMinDistance: 0.005,
-            ssaoMaxDistance: 0.1,
+            enableSSAO: true,
+            ssaoRadius: 4,
+            ssaoMinDistance: 0.014,
+            ssaoMaxDistance: 0.36,
             disableProjectileLights: true,
             disableTrafficSpotlights: true,
             disableTrafficPointLights: true,
             disableTowerPointLights: true,
             streetLightsMode: 'emissive', // 'emissive' | 'lights'
-            disablePost: true,
-            bloomStrength: 1.2,
+            // Post defaults
+            disablePost: false,
+            exposure: 1.4,
+            bloomStrength: 0.25,
             bloomRadius: 0.35,
-            bloomMixStrength: 0.8,
-            bloomThreshold: 0.0,
+            bloomMixStrength: 0.65,
+            bloomThreshold: 0.415,
             trailModulo: 1,
             maxParticles: 2000
         };
@@ -289,10 +291,11 @@ export class Game {
                     uniforms: {
                         baseTexture: { value: null },
                         bloomTexture: { value: this.bloomComposer.renderTarget2.texture },
-                        bloomStrength: { value: window.RIFT_PERF.bloomMixStrength }
+                        bloomStrength: { value: window.RIFT_PERF.bloomMixStrength },
+                        exposure: { value: window.RIFT_PERF.exposure ?? 1.4 }
                     },
                     vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
-                    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; varying vec2 vUv; void main(){ gl_FragColor=(texture2D(baseTexture,vUv)+texture2D(bloomTexture,vUv)*bloomStrength); }`,
+                    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; uniform float exposure; varying vec2 vUv; void main(){ vec4 base = texture2D(baseTexture, vUv); vec4 bloom = texture2D(bloomTexture, vUv); gl_FragColor = vec4(base.rgb * exposure + bloom.rgb * bloomStrength, base.a); }`,
                     defines: {}
                 }), 'baseTexture'
             );
@@ -403,6 +406,24 @@ export class Game {
         if (this.map && typeof this.map.setBillboardScore === 'function') {
             this.map.setBillboardScore(blue|0, red|0);
         }
+    }
+
+    async prewarm() {
+        try {
+            // Compile programs for current scene/camera to avoid first-frame jank
+            this.renderer.compile(this.scene, this.camera.instance);
+        } catch {}
+        // Tiny async wait allows browser to batch compile
+        await new Promise(r => setTimeout(r, 50));
+        try {
+            // Render one very quick frame (no post) to warm caches
+            const prev = window.RIFT_PERF.disablePost;
+            window.RIFT_PERF.disablePost = true;
+            this.applyPerfSettings();
+            this.renderer.render(this.scene, this.camera.instance);
+            window.RIFT_PERF.disablePost = prev;
+            this.applyPerfSettings();
+        } catch {}
     }
 
     addProjectile(projectile) {
@@ -791,8 +812,9 @@ export class Game {
             if (typeof PERF.bloomThreshold === 'number') this._bloomPass.threshold = PERF.bloomThreshold;
         }
         if (this._godRaysPass) this._godRaysPass.enabled = !PERF.disablePost && this._godRaysPass.enabled;
-        if (this._mixPass && this._mixPass.uniforms && this._mixPass.uniforms.bloomStrength) {
-            if (typeof PERF.bloomMixStrength === 'number') this._mixPass.uniforms.bloomStrength.value = PERF.bloomMixStrength;
+        if (this._mixPass && this._mixPass.uniforms) {
+            if (typeof PERF.bloomMixStrength === 'number' && this._mixPass.uniforms.bloomStrength) this._mixPass.uniforms.bloomStrength.value = PERF.bloomMixStrength;
+            if (typeof PERF.exposure === 'number' && this._mixPass.uniforms.exposure) this._mixPass.uniforms.exposure.value = PERF.exposure;
         }
         if (this._ssaoPass) {
             this._ssaoPass.enabled = !!PERF.enableSSAO && !PERF.disablePost;
@@ -820,6 +842,9 @@ export class Game {
         }
         // Tone mapping: when post is on, renderer should not re-tone-map
         this.renderer.toneMapping = PERF.disablePost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+        if (PERF.disablePost && typeof PERF.exposure === 'number') {
+            this.renderer.toneMappingExposure = PERF.exposure;
+        }
         // VFX
         if (this.vfx && typeof this.vfx.setPerfConfig === 'function') this.vfx.setPerfConfig(PERF);
         // Update projectile lights visibility for existing projectiles
@@ -903,9 +928,9 @@ export class Game {
 
         const mixPass = new ShaderPass(
             new THREE.ShaderMaterial({
-                uniforms: { baseTexture: { value: null }, bloomTexture: { value: this.bloomComposer.renderTarget2.texture }, bloomStrength: { value: window.RIFT_PERF.bloomMixStrength } },
+                uniforms: { baseTexture: { value: null }, bloomTexture: { value: this.bloomComposer.renderTarget2.texture }, bloomStrength: { value: window.RIFT_PERF.bloomMixStrength }, exposure: { value: window.RIFT_PERF.exposure ?? 1.4 } },
                 vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
-                fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; varying vec2 vUv; void main(){ gl_FragColor=( texture2D(baseTexture,vUv)+texture2D(bloomTexture,vUv)*bloomStrength ); }`,
+                fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; uniform float bloomStrength; uniform float exposure; varying vec2 vUv; void main(){ vec4 base = texture2D(baseTexture, vUv); vec4 bloom = texture2D(bloomTexture, vUv); gl_FragColor = vec4(base.rgb * exposure + bloom.rgb * bloomStrength, base.a); }`,
                 defines: {}
             }), 'baseTexture'
         );

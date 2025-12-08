@@ -14,12 +14,13 @@ export const MapTheme = {
 
     lighting: {
         sunColor: 0xffffff,
-        sunIntensity: 2.0, // Boosted
+        // Tuned defaults per latest cinematic settings
+        sunIntensity: 0.48,
         hemiSky: 0x88bbff,
         hemiGround: 0x334433,
-        hemiIntensity: 1.0, // Boosted
-        ambientColor: 0x404040,
-        ambientIntensity: 0.8 // Boosted
+        hemiIntensity: 4.3,
+        ambientColor: 0x000000,
+        ambientIntensity: 0.82
     },
 
     // Filled in below after we create the gradientMap

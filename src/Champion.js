@@ -31,7 +31,7 @@ export class Champion {
             emissiveIntensity: 0.5
         });
         this.mesh = new THREE.Mesh(geometry, material);
-        this.mesh.position.y = 2;
+        this.mesh.position.set(-180, 2, 180); // Spawn at Blue Base
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
         this.mesh.layers.enable(1); // Bloom

@@ -24,7 +24,7 @@ export class DemoMode {
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.1;
+        this.renderer.toneMappingExposure = 1.4;
 
         // Append to container (Game expects #game-container, but we can append directly or ensure element exists)
         const gameContainer = document.getElementById('game-container') || document.body;
@@ -41,8 +41,122 @@ export class DemoMode {
         this.startNewSimulation();
         this.loop = this.loop.bind(this);
         requestAnimationFrame(this.loop);
+        // Cinematic assist
+        this._stepFreeze = 0; // hold frames after cuts
+        // Billboard camera hold state (press-and-hold SCORE button)
+        this._holdBillboard = false;
+        this._camOverride = false;
+        this._returning = false;
+        this._camReturn = null;
+        // Listen for UIScore hold events (integrated button in AbilitiesUI)
+        window.addEventListener('rift:holdScore', (e) => {
+            const holding = !!(e && e.detail && e.detail.holding);
+            this._holdBillboard = holding;
+        });
     }
 
+    // Apply the requested visual/perf defaults and specifically ensure they are active for Cinematic 1
+    _applyCinematicOneSettings() {
+        const PERF = window.RIFT_PERF || {};
+        Object.assign(PERF, {
+            disablePost: false,
+            exposure: 1.4,
+            bloomStrength: 0.25,
+            bloomRadius: 0.35,
+            bloomThreshold: 0.415,
+            bloomMixStrength: 0.65,
+            enableSSAO: true,
+            ssaoRadius: 4,
+            ssaoMinDistance: 0.014,
+            ssaoMaxDistance: 0.36,
+            enableDOF: true,
+            dofFocus: 118,
+            dofAperture: 0.00001,
+            dofMaxBlur: 0.0065,
+            dpr: 1.1,
+            shadowType: 'PCF',
+            shadowMapSize: 1024,
+            shadowUpdateInterval: 2,
+            shadowFrustumHalf: 190,
+            shadowNear: 20,
+            shadowFar: 400
+        });
+        // Fog color/density tweak
+        if (this.currentGame?.scene?.fog) {
+            this.currentGame.scene.fog.color.set('#054f61');
+            this.currentGame.scene.fog.density = 0.0003;
+        }
+        // Lighting tweaks
+        if (this.currentGame?._ambientLightRef) this.currentGame._ambientLightRef.intensity = 0.82;
+        if (this.currentGame?._ambientLightRef) this.currentGame._ambientLightRef.color.set('#000000');
+        if (this.currentGame?._dirLightRef) this.currentGame._dirLightRef.intensity = 0.48;
+        if (this.currentGame?._hemiLightRef) this.currentGame._hemiLightRef.intensity = 4.3;
+
+        // Apply across engine
+        if (this.currentGame) this.currentGame.applyPerfSettings();
+    }
+
+    createBillboardButton() {
+        const btn = document.createElement('button');
+        btn.innerText = 'SCORE';
+        btn.title = 'Hold to view scoreboard';
+        btn.style.position = 'fixed';
+        btn.style.right = '14px';
+        btn.style.bottom = '58px';
+        btn.style.padding = '8px 12px';
+        btn.style.fontFamily = 'monospace';
+        btn.style.fontSize = '12px';
+        btn.style.border = '1px solid rgba(255,255,255,0.4)';
+        btn.style.color = '#e8f6ff';
+        btn.style.background = 'rgba(0,0,0,0.55)';
+        btn.style.borderRadius = '4px';
+        btn.style.zIndex = '3500';
+        btn.style.cursor = 'pointer';
+        btn.onmousedown = (e) => { e.preventDefault(); this._holdBillboard = true; };
+        btn.onmouseup = (e) => { e.preventDefault(); this._holdBillboard = false; };
+        btn.onmouseleave = () => { this._holdBillboard = false; };
+        btn.ontouchstart = (e) => { e.preventDefault(); this._holdBillboard = true; };
+        btn.ontouchend = (e) => { e.preventDefault(); this._holdBillboard = false; };
+        document.body.appendChild(btn);
+        this._billboardBtn = btn;
+        window.addEventListener('blur', () => { this._holdBillboard = false; });
+    }
+
+    updateBillboardHold(delta) {
+        const cam = this.currentGame?.camera?.instance;
+        const bb = (this.currentGame?.map?.billboards && this.currentGame.map.billboards[0]) ? this.currentGame.map.billboards[0] : null;
+        if (!cam || !bb) return;
+        const bbPos = bb.position.clone();
+        const vantage = bbPos.clone().add(new THREE.Vector3(0, -18, 75));
+
+        if (this._holdBillboard) {
+            if (!this._camOverride) {
+                this._camReturn = { pos: cam.position.clone(), quat: cam.quaternion.clone() };
+                this._camOverride = true;
+                this._returning = false;
+            }
+            cam.position.lerp(vantage, Math.min(1, delta * 3.5));
+            const lookMat = new THREE.Matrix4().lookAt(cam.position, bbPos.clone(), new THREE.Vector3(0, 1, 0));
+            const q = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+            cam.quaternion.slerp(q, Math.min(1, delta * 3.5));
+        } else if (this._camOverride) {
+            if (!this._returning) this._returning = true;
+            if (this._camReturn) {
+                cam.position.lerp(this._camReturn.pos, Math.min(1, delta * 3.0));
+                cam.quaternion.slerp(this._camReturn.quat, Math.min(1, delta * 3.0));
+                const posDiff = cam.position.clone().sub(this._camReturn.pos).length();
+                const angleDiff = 2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(this._camReturn.quat))));
+                if (posDiff < 0.15 && angleDiff < 0.02) {
+                    this._camOverride = false;
+                    this._returning = false;
+                    this._camReturn = null;
+                }
+            } else {
+                this._camOverride = false;
+                this._returning = false;
+            }
+        }
+    }
     startNewSimulation() {
         // Dispose old game if exists
         if (this.currentGame) {
@@ -63,6 +177,8 @@ export class DemoMode {
                 }, 10000);
             }
         });
+        // Prewarm to reduce first-cut hitches
+        if (this.currentGame.prewarm) this.currentGame.prewarm();
 
         // Disable camera shake and internal update in demo mode to prevent jitter/conflict
         if (this.currentGame.camera) {
@@ -153,8 +269,8 @@ export class DemoMode {
             if (this.intro && this.intro.active) {
                 this.updateIntroCinematic(delta);
             } else {
-                // Resume flyover control
-                this.flyover.update(delta);
+                // Resume flyover control unless camera is overridden by SCORE hold
+                if (!this._camOverride) this.flyover.update(delta);
             }
 
             // Render using the flyover camera position
@@ -258,14 +374,20 @@ export class DemoMode {
             // Helicopter overhead hover/flyby across the match area
             const helic = this._heli ? this._heli.group : null;
             if (!helic) { this.nextIntroStep(); return; }
-            const center = new THREE.Vector3(0, 0, 0);
+            // Lock onto player character (champion) at base
+            const player = this.currentGame?.champion?.mesh || null;
+            const center = player ? player.position.clone() : new THREE.Vector3(0, 0, 0);
             const hY = 85;
             const rad = 100;
             const pMove = ease(this.intro.t / this.intro.dur[2]);
             const angle0 = -Math.PI * 0.25;
             const angle1 = Math.PI * 0.35;
             const ang = angle0 + (angle1 - angle0) * pMove;
-            const targetPos = new THREE.Vector3(Math.cos(ang) * rad, hY, Math.sin(ang) * rad);
+            const targetPos = new THREE.Vector3(
+                center.x + Math.cos(ang) * rad,
+                center.y + hY,
+                center.z + Math.sin(ang) * rad
+            );
             dampVec(helic.position, targetPos, 4.5);
             const look = center.clone().add(new THREE.Vector3(0, 10, 0));
             const lookMatH = new THREE.Matrix4().lookAt(helic.position, look, new THREE.Vector3(0, 1, 0));
@@ -306,13 +428,15 @@ export class DemoMode {
             return;
         }
 
-        // Use glitch for a harder cut that hides priming
-        if (this.currentGame && typeof this.currentGame.triggerGlitch === 'function') {
-            this.currentGame.triggerGlitch(0.45, false);
+        // Use lightweight CSS crossfade for cut (avoids shader stalls)
+        if (this.currentGame && typeof this.currentGame.crossfade === 'function') {
+            this.currentGame.crossfade(0.6, '#000000', 0.45);
         }
 
         // If entering step 1 (billboard), prime vantage and heli start
         if (this.intro.step === 1 && this._heli && this.currentGame?.camera?.instance) {
+            // Ensure requested visual stack is active for Cinematic 1
+            this._applyCinematicOneSettings();
             const bb = (this.currentGame.map.billboards && this.currentGame.map.billboards[0]) ? this.currentGame.map.billboards[0] : null;
             if (bb) {
                 const bbPos = bb.position.clone();
@@ -329,11 +453,17 @@ export class DemoMode {
         // If entering step 2 (overhead), prime positions immediately for a visible change
         if (this.intro.step === 2 && this._heli && this.currentGame?.camera?.instance) {
             const helic = this._heli.group;
-            const center = new THREE.Vector3(0, 0, 0);
+            // Prime around the player instead of map center
+            const player = this.currentGame?.champion?.mesh || null;
+            const center = player ? player.position.clone() : new THREE.Vector3(0, 0, 0);
             const hY = 85;
             const rad = 100;
             const angle0 = -Math.PI * 0.25;
-            const pos = new THREE.Vector3(Math.cos(angle0) * rad, hY, Math.sin(angle0) * rad);
+            const pos = new THREE.Vector3(
+                center.x + Math.cos(angle0) * rad,
+                center.y + hY,
+                center.z + Math.sin(angle0) * rad
+            );
             helic.position.copy(pos);
             helic.lookAt(center.clone().add(new THREE.Vector3(0, 10, 0)));
             const cam = this.currentGame.camera.instance;

@@ -40,23 +40,28 @@ export class AbilitiesUI {
         this.createSlot('E', '#9900ffff');
         this.createSlot('R', '#ffcc55');
 
-        // Resources row (single line, side-by-side HP/Mana)
-        this.resourcesRow = document.createElement('div');
-        this.resourcesRow.style.display = 'flex';
-        this.resourcesRow.style.gap = '6px';
-        this.resourcesRow.style.alignItems = 'center';
-        this.resourcesRow.style.flex = '1';
-        this.resourcesRow.style.minWidth = '160px';
+        // Middle resources (stacked) + right economy row
+        this.resourcesCol = document.createElement('div');
+        this.resourcesCol.style.display = 'flex';
+        this.resourcesCol.style.flexDirection = 'column';
+        this.resourcesCol.style.gap = '6px';
+        this.resourcesCol.style.alignItems = 'stretch';
+        this.resourcesCol.style.flex = '1';
+        this.resourcesCol.style.minWidth = '220px';
 
         this.hpBar = this.createResourceBar('#20c35a', '#10261b', 'HP', 10);
         this.manaBar = this.createResourceBar('#3da0ff', '#0d2742', 'Mana', 10);
-        this.hpBar.container.style.minWidth = '130px';
-        this.manaBar.container.style.minWidth = '130px';
-        this.resourcesRow.appendChild(this.hpBar.container);
-        this.resourcesRow.appendChild(this.manaBar.container);
+        this.resourcesCol.appendChild(this.hpBar.container);
+        this.resourcesCol.appendChild(this.manaBar.container);
+
+        this.rightRow = document.createElement('div');
+        this.rightRow.style.display = 'flex';
+        this.rightRow.style.alignItems = 'center';
+        this.rightRow.style.gap = '8px';
+        this.rightRow.style.flex = '0 0 auto';
+
         // Gold badge
         this.goldEl = document.createElement('div');
-        this.goldEl.style.marginLeft = '8px';
         this.goldEl.style.padding = '4px 8px';
         this.goldEl.style.border = '1px solid #b18f47';
         this.goldEl.style.borderRadius = '6px';
@@ -66,8 +71,34 @@ export class AbilitiesUI {
         this.goldEl.style.minWidth = '64px';
         this.goldEl.style.textAlign = 'center';
         this.goldEl.textContent = '0g';
-        this.resourcesRow.appendChild(this.goldEl);
-        this.element.appendChild(this.resourcesRow);
+        this.rightRow.appendChild(this.goldEl);
+
+        // Score (billboard) button
+        this.scoreBtn = document.createElement('button');
+        this.scoreBtn.innerText = 'SCORE';
+        this.scoreBtn.title = 'Hold to view scoreboard';
+        this.scoreBtn.style.padding = '4px 8px';
+        this.scoreBtn.style.border = '1px solid #b18f47';
+        this.scoreBtn.style.borderRadius = '6px';
+        this.scoreBtn.style.background = 'rgba(0,0,0,0.55)';
+        this.scoreBtn.style.color = '#e8f6ff';
+        this.scoreBtn.style.fontFamily = 'monospace';
+        this.scoreBtn.style.fontSize = '12px';
+        this.scoreBtn.style.cursor = 'pointer';
+        this.scoreBtn.style.pointerEvents = 'auto';
+        const hold = (v) => {
+            try { window.dispatchEvent(new CustomEvent('rift:holdScore', { detail: { holding: !!v } })); } catch {}
+        };
+        this.scoreBtn.onmousedown = (e) => { e.stopPropagation(); e.preventDefault(); hold(true); };
+        this.scoreBtn.onmouseup = (e) => { e.stopPropagation(); e.preventDefault(); hold(false); };
+        this.scoreBtn.onmouseleave = () => { hold(false); };
+        this.scoreBtn.ontouchstart = (e) => { e.stopPropagation(); e.preventDefault(); hold(true); };
+        this.scoreBtn.ontouchend = (e) => { e.stopPropagation(); e.preventDefault(); hold(false); };
+        this.rightRow.appendChild(this.scoreBtn);
+
+        // Insert into main element: abilityRow | resourcesCol | rightRow
+        this.element.appendChild(this.resourcesCol);
+        this.element.appendChild(this.rightRow);
     }
 
     createSlot(key, color) {

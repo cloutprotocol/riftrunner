@@ -24,11 +24,11 @@ export class DebugControls {
         const postParams = {
             postEnabled: !(PERF.disablePost),
             bloomEnabled: this.game._bloomPass ? this.game._bloomPass.enabled : true,
-            bloomStrength: PERF.bloomStrength ?? 1.2,
+            bloomStrength: PERF.bloomStrength ?? 0.25,
             bloomRadius: PERF.bloomRadius ?? 0.35,
             bloomThreshold: PERF.bloomThreshold ?? 0.0,
             bloomMixStrength: PERF.bloomMixStrength ?? 0.8,
-            exposure: this.game.renderer.toneMappingExposure ?? 1.1,
+            exposure: (window.RIFT_PERF && typeof window.RIFT_PERF.exposure === 'number') ? window.RIFT_PERF.exposure : (this.game.renderer.toneMappingExposure ?? 1.4),
             godRaysEnabled: this.game._godRaysPass ? this.game._godRaysPass.enabled : true,
             godRaysIntensity: this.game._godRaysPass ? (this.game._godRaysPass.godrayCombineUniforms?.fGodRayIntensity?.value ?? 0.5) : 0.5,
             ssaoEnabled: !!(window.RIFT_PERF && window.RIFT_PERF.enableSSAO),
@@ -68,7 +68,13 @@ export class DebugControls {
             window.RIFT_PERF.bloomMixStrength = v; if (this.game._mixPass) this.game._mixPass.uniforms.bloomStrength.value = v;
         });
         fPost.add(postParams, 'exposure', 0.1, 2.5, 0.01).onChange((v) => {
+            window.RIFT_PERF.exposure = v;
+            // Apply to renderer when post is off
             this.game.renderer.toneMappingExposure = v;
+            // Apply to post mix when post is on
+            if (this.game._mixPass && this.game._mixPass.uniforms && this.game._mixPass.uniforms.exposure) {
+                this.game._mixPass.uniforms.exposure.value = v;
+            }
         });
         fPost.add(postParams, 'godRaysEnabled').name('God Rays').onChange((v) => {
             if (this.game._godRaysPass) this.game._godRaysPass.enabled = v;
@@ -239,26 +245,35 @@ export class DebugControls {
         if (name === 'cinematic') {
             Object.assign(PERF, {
                 enabled: false,
-                dpr: 2.0,
-                shadowMapSize: 2048,
-                shadowType: 'PCFSoft',
+                dpr: 1.1,
+                shadowMapSize: 1024,
+                shadowType: 'PCF',
                 disableProjectileLights: false,
                 disableTrafficSpotlights: false,
                 disablePost: false,
-                bloomStrength: 1.2,
+                exposure: 1.4,
+                bloomStrength: 0.25,
                 bloomRadius: 0.35,
-                bloomThreshold: 0.0,
-                bloomMixStrength: 0.8,
+                bloomThreshold: 0.415,
+                bloomMixStrength: 0.65,
+                enableSSAO: true,
+                ssaoRadius: 4,
+                ssaoMinDistance: 0.014,
+                ssaoMaxDistance: 0.36,
+                enableDOF: true,
+                dofFocus: 118,
+                dofAperture: 0.00001,
+                dofMaxBlur: 0.0065,
                 trailModulo: 1,
                 maxParticles: 2000
             });
-            if (fog) { fog.density = 0.0012; fog.color.set('#000511'); }
-            this.game.renderer.toneMappingExposure = 1.1;
+            if (fog) { fog.density = 0.0003; fog.color.set('#054f61'); }
+            this.game.renderer.toneMappingExposure = PERF.exposure;
             if (this.game._bloomPass) this.game._bloomPass.enabled = true;
             // Keep god rays disabled by default for cinematic preset (can enable manually)
             if (this.game._godRaysPass) this.game._godRaysPass.enabled = false;
             setGodRaysIntensity(0.5);
-            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.8;
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.82;
         } else if (name === 'cinematicPlus') {
             Object.assign(PERF, {
                 enabled: false,
