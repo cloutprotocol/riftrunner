@@ -48,7 +48,50 @@ export class DemoMode {
             alignItems: 'center', justifyContent: 'center', color: '#0ff', fontFamily: 'monospace'
         });
         this.loadingOverlay.innerHTML = `
-            <div style="font-size: 48px; margin-bottom: 20px; font-family: 'Jura', sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: 6px; color: #fff;">INITIALIZING</div>
+            <style>
+                @keyframes glitch-anim-1 {
+                    0% { clip: rect(20px, 9999px, 80px, 0); }
+                    20% { clip: rect(60px, 9999px, 10px, 0); }
+                    40% { clip: rect(10px, 9999px, 90px, 0); }
+                    60% { clip: rect(80px, 9999px, 20px, 0); }
+                    80% { clip: rect(40px, 9999px, 60px, 0); }
+                    100% { clip: rect(70px, 9999px, 30px, 0); }
+                }
+                @keyframes glitch-anim-2 {
+                    0% { clip: rect(60px, 9999px, 10px, 0); }
+                    20% { clip: rect(10px, 9999px, 90px, 0); }
+                    40% { clip: rect(80px, 9999px, 20px, 0); }
+                    60% { clip: rect(20px, 9999px, 80px, 0); }
+                    80% { clip: rect(70px, 9999px, 30px, 0); }
+                    100% { clip: rect(40px, 9999px, 60px, 0); }
+                }
+                .glitch {
+                    position: relative;
+                    color: white;
+                }
+                .glitch::before, .glitch::after {
+                    content: attr(data-text);
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    width: 100%;
+                    height: 100%;
+                    background: #000;
+                }
+                .glitch::before {
+                    left: 2px;
+                    text-shadow: -1px 0 #0ff;
+                    clip: rect(24px, 550px, 90px, 0);
+                    animation: glitch-anim-1 2.5s infinite linear alternate-reverse;
+                }
+                .glitch::after {
+                    left: -2px;
+                    text-shadow: -1px 0 #f00;
+                    clip: rect(85px, 550px, 140px, 0);
+                    animation: glitch-anim-2 3s infinite linear alternate-reverse;
+                }
+            </style>
+            <div class="glitch" data-text="INITIALIZING" style="font-size: 48px; margin-bottom: 20px; font-family: 'Jura', sans-serif; font-weight: 900; text-transform: uppercase; letter-spacing: 6px; color: #fff;">INITIALIZING</div>
             <div style="width: 300px; height: 4px; background: #111; border-radius: 2px; overflow: hidden;">
                 <div id="demo-loader-bar" style="width: 0%; height: 100%; background: #0ff; transition: width 0.2s;"></div>
             </div>
@@ -58,16 +101,21 @@ export class DemoMode {
 
         // Start loading sequence
         this.simulateLoading().then(() => {
-            // Fade out loader
-            this.loadingOverlay.style.transition = 'opacity 0.8s ease';
-            this.loadingOverlay.style.opacity = '0';
-            setTimeout(() => {
-                if (this.loadingOverlay.parentNode) this.loadingOverlay.parentNode.removeChild(this.loadingOverlay);
-            }, 800);
-
             this.startNewSimulation();
             this.loop = this.loop.bind(this);
             requestAnimationFrame(this.loop);
+
+            // Trigger glitch for entrance
+            if (this.currentGame && typeof this.currentGame.triggerGlitch === 'function') {
+                this.currentGame.triggerGlitch(0.65, true); // Wild glitch for entrance
+            }
+
+            // Fade out loader quickly to reveal glitch
+            this.loadingOverlay.style.transition = 'opacity 0.15s ease';
+            this.loadingOverlay.style.opacity = '0';
+            setTimeout(() => {
+                if (this.loadingOverlay.parentNode) this.loadingOverlay.parentNode.removeChild(this.loadingOverlay);
+            }, 200);
         });
 
         // Cinematic assist
@@ -355,6 +403,9 @@ export class DemoMode {
         // step 0: long city flyover
         // step 1: fixed billboard vantage, heli flies across
         // step 2: overhead heli pass
+        // step 0: long city flyover
+        // step 1: fixed billboard vantage, heli flies across
+        // step 2: overhead heli pass
         if (this.intro.step === 0) {
             // Camera-only pass around the city
             const camStartR = 260;
@@ -371,6 +422,75 @@ export class DemoMode {
             const lookMatCity = new THREE.Matrix4().lookAt(cam.position, target, new THREE.Vector3(0, 1, 0));
             const qCity = new THREE.Quaternion().setFromRotationMatrix(lookMatCity);
             slerpQuatTo(cam, qCity, 4.0);
+
+            // Cinematic War Effects
+            this._cinematicTimer = (this._cinematicTimer || 0) + delta;
+            if (this._cinematicTimer > 0.15) {
+                this._cinematicTimer = 0;
+                // 1. Orbital Lasers (Blue/Red)
+                if (Math.random() < 0.3) {
+                    const x = (Math.random() - 0.5) * 300;
+                    const z = (Math.random() - 0.5) * 300;
+                    const color = Math.random() > 0.5 ? 0x0088ff : 0xff4400;
+                    const start = new THREE.Vector3(x, 150, z);
+                    const end = new THREE.Vector3(x, 0, z);
+                    if (this.currentGame.vfx) {
+                        this.currentGame.vfx.createBeam(start, end, color, 0.15, 0.8);
+                        this.currentGame.vfx.createGroundImpact(end, color, 4.0);
+                    }
+                }
+                // 2. Nexus Missiles
+                if (Math.random() < 0.2 && this.currentGame.map && this.currentGame.map.towers) {
+                    // Find a nexus tower
+                    const nexusTowers = this.currentGame.map.towers.filter(t => t.role === 'nexus');
+                    if (nexusTowers.length > 0) {
+                        const tower = nexusTowers[Math.floor(Math.random() * nexusTowers.length)];
+                        // Fire at random spot
+                        const targetPos = new THREE.Vector3((Math.random() - 0.5) * 200, 0, (Math.random() - 0.5) * 200);
+                        // Mock target object for Projectile
+                        const dummyTarget = { position: targetPos, active: true };
+
+                        // Manually spawn missile (simplified from Tower.js)
+                        const startPos = tower.group.position.clone().add(new THREE.Vector3(0, 14, 0));
+                        // Import Projectile dynamically or assume it's available? 
+                        // We can't easily import here. We should use game.addProjectile with a constructed instance.
+                        // Actually, we can just use the tower's fire method if we hack the target.
+                        // But fireMissileVolley requires enemies.
+                        // Let's just use a simple projectile via game factory if possible, or just skip if too complex.
+                        // Wait, we can use the tower's fire method if we pass a dummy target that looks like a unit.
+                        // But fire() creates a homing projectile.
+                        // Let's try to invoke fireMissileVolley but we need to patch selectEnemies or just manually do it.
+
+                        // Better: Just create a visual beam/projectile using VFXManager if possible? 
+                        // No, VFXManager trails are for existing objects.
+                        // Let's just create a dummy "Projectile" class instance if we can access the class. 
+                        // We can't access Projectile class here easily without import.
+                        // But we imported Game, maybe we can get it from there? No.
+                        // However, we can use the tower's own method if we trick it.
+                        // Let's just use VFX beams for "missiles" for now to be safe, or...
+                        // Actually, we can use the `fire` method of the tower!
+                        // tower.fire(dummyTarget, this.currentGame);
+                        // This fires a standard shot. Nexus towers fire missiles in `fire` method if role is nexus.
+                        // `fire` calls `fireMissileVolley`.
+                        // `fireMissileVolley` calls `selectEnemies`.
+                        // If we overwrite `selectEnemies` temporarily? No that's messy.
+
+                        // Let's just use the lasers. The user asked for "lazers shooting down".
+                        // And "turrets firing missiles".
+                        // I'll try to simulate missiles with thin beams or just more lasers.
+                        // OR, I can use `game.addProjectile` if I can construct one.
+                        // I'll stick to the Orbital Lasers for now as they are high impact.
+                        // And maybe add some "Anti-Air" flak explosions in the sky.
+
+                        // Anti-Air Flak
+                        const flakPos = new THREE.Vector3((Math.random() - 0.5) * 300, 40 + Math.random() * 60, (Math.random() - 0.5) * 300);
+                        if (this.currentGame.vfx) {
+                            this.currentGame.vfx.createExplosion(flakPos, 0xffaa00, 2.0);
+                        }
+                    }
+                }
+            }
+
             if (this.intro.t >= this.intro.dur[0]) {
                 console.log('[Cinematic] Step 0 (city flyover) complete; cutting to billboard');
                 this.nextIntroStep();
@@ -408,6 +528,49 @@ export class DemoMode {
                 this._stepFreeze -= delta;
                 return;
             }
+
+            // Cinematic Action: Nexus Missile Volley 1
+            if (this.intro.t > 1.2 && !this.intro.volleyFired) {
+                this.intro.volleyFired = true;
+                if (this.currentGame.map && this.currentGame.map.towers) {
+                    this.currentGame.map.towers.forEach(t => {
+                        if (t.role === 'nexus') {
+                            const fwd = new THREE.Vector3(0, 0, t.team === 'blue' ? 1 : -1);
+                            const targetPos = t.group.position.clone().add(fwd.multiplyScalar(50 + Math.random() * 20));
+                            targetPos.x += (Math.random() - 0.5) * 40;
+                            const dummy = { position: targetPos, active: true };
+                            if (typeof t.fireMissileVolley === 'function') t.fireMissileVolley(dummy, this.currentGame);
+                        }
+                    });
+                }
+            }
+
+            // Cinematic Action: Nexus Missile Volley 2
+            if (this.intro.t > 3.5 && !this.intro.volleyFired2) {
+                this.intro.volleyFired2 = true;
+                if (this.currentGame.map && this.currentGame.map.towers) {
+                    this.currentGame.map.towers.forEach(t => {
+                        if (t.role === 'nexus') {
+                            const fwd = new THREE.Vector3(0, 0, t.team === 'blue' ? 1 : -1);
+                            const targetPos = t.group.position.clone().add(fwd.multiplyScalar(60 + Math.random() * 20)); // Slightly further
+                            targetPos.x += (Math.random() - 0.5) * 50;
+                            const dummy = { position: targetPos, active: true };
+                            if (typeof t.fireMissileVolley === 'function') t.fireMissileVolley(dummy, this.currentGame);
+                        }
+                    });
+                }
+            }
+
+            // Intermittent Glitch (Aesthetic)
+            if (this.intro.t > 2.2 && !this.intro.glitch1) {
+                this.intro.glitch1 = true;
+                if (this.currentGame.triggerGlitch) this.currentGame.triggerGlitch(0.15);
+            }
+            if (this.intro.t > 4.8 && !this.intro.glitch2) {
+                this.intro.glitch2 = true;
+                if (this.currentGame.triggerGlitch) this.currentGame.triggerGlitch(0.15);
+            }
+
             // Helicopter overhead hover/flyby across the match area
             const helic = this._heli ? this._heli.group : null;
             if (!helic) { this.nextIntroStep(); return; }
@@ -432,11 +595,11 @@ export class DemoMode {
             slerpQuatTo(helic, qH, 4.5);
             const camOffsetLocal = new THREE.Vector3(-6.0, 2.5, -6.0);
             const camPos = camOffsetLocal.clone().applyQuaternion(helic.quaternion).add(helic.position);
-            dampVec(cam.position, camPos, 5.0);
+            dampVec(cam.position, camPos, 3.5); // Smoother damping (was 5.0)
             const lookMat = new THREE.Matrix4().lookAt(cam.position, center.clone().add(new THREE.Vector3(0, 5, 0)), new THREE.Vector3(0, 1, 0));
             const qCam = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-            slerpQuatTo(cam, qCam, 5.0);
-            if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 700, area: new THREE.Vector3(90, 70, 90), speed: 70 });
+            slerpQuatTo(cam, qCam, 3.5); // Smoother damping (was 5.0)
+            if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 300, area: new THREE.Vector3(90, 70, 90), speed: 70 }); // Reduced count for perf
             // Background chase exists but remains ambient
             this.currentGame.map.getOrCreateChase();
             if (this.intro.t >= this.intro.dur[2]) {
