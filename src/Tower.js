@@ -198,10 +198,13 @@ export class Tower {
     }
 
     createVisuals() {
-        // Base
+        // Base (Dark Metal)
         const baseGeo = new THREE.CylinderGeometry(3, 4, 10, 8);
-        // Dark Toon material
-        const baseMat = new THREE.MeshToonMaterial({ color: 0x222222 });
+        const baseMat = new THREE.MeshStandardMaterial({
+            color: 0x111111,
+            roughness: 0.3,
+            metalness: 0.8
+        });
         const base = new THREE.Mesh(baseGeo, baseMat);
         base.position.y = 5;
         base.castShadow = true;
@@ -210,54 +213,61 @@ export class Tower {
 
         // Outline for Base
         const baseEdges = new THREE.EdgesGeometry(baseGeo);
-        const baseLine = new THREE.LineSegments(baseEdges, new THREE.LineBasicMaterial({ color: this.color }));
+        const baseLine = new THREE.LineSegments(baseEdges, new THREE.LineBasicMaterial({ color: this.color, transparent: true, opacity: 0.5 }));
         base.add(baseLine);
 
         // Crystal (Head)
         const crystalGeo = new THREE.OctahedronGeometry(2);
-        const crystalMat = new THREE.MeshToonMaterial({ color: this.color, emissive: this.color, emissiveIntensity: 2.0 });
+        const crystalMat = new THREE.MeshStandardMaterial({
+            color: this.color,
+            emissive: this.color,
+            emissiveIntensity: 3.0,
+            roughness: 0.1,
+            metalness: 0.9
+        });
         this.crystal = new THREE.Mesh(crystalGeo, crystalMat);
         this.crystal.position.y = 14;
         this.crystal.castShadow = true;
+        this.crystal.layers.enable(1); // Bloom
         this.group.add(this.crystal);
 
         // Crystal Light (Glow)
-        const crystalLight = new THREE.PointLight(this.color, 1.5, 12);
+        const crystalLight = new THREE.PointLight(this.color, 2.0, 15);
         crystalLight.position.set(0, 0, 0);
         this.crystal.add(crystalLight);
 
-        // Crystal Outline
-        const crystalEdges = new THREE.EdgesGeometry(crystalGeo);
-        const crystalLine = new THREE.LineSegments(crystalEdges, new THREE.LineBasicMaterial({ color: 0xffffff }));
-        this.crystal.add(crystalLine);
-
-        // Armor Plates (5 around the base)
+        // Armor Plates (Floating Glass Panels)
         this.plates = [];
-        const plateGeo = new THREE.BoxGeometry(2, 6, 0.5);
-        const plateMat = new THREE.MeshToonMaterial({ color: 0x111111 });
+        const plateGeo = new THREE.BoxGeometry(2, 8, 0.2); // Thinner, taller
+        const plateMat = new THREE.MeshStandardMaterial({
+            color: this.color,
+            roughness: 0.1,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.6,
+            side: THREE.DoubleSide
+        });
         const plateEdges = new THREE.EdgesGeometry(plateGeo);
 
         for (let i = 0; i < 5; i++) {
             const angle = (i / 5) * Math.PI * 2;
-            const radius = 4.5;
+            const radius = 5.0;
 
             const plate = new THREE.Mesh(plateGeo, plateMat);
 
             // Position
             plate.position.x = Math.cos(angle) * radius;
             plate.position.z = Math.sin(angle) * radius;
-            plate.position.y = 5;
+            plate.position.y = 6;
 
             // Rotation: Face outward
-            plate.rotation.y = -angle + Math.PI / 2; // Adjust to face center or out? Face out.
-            // Actually lookAt center is easier, then flip?
-            plate.lookAt(0, 5, 0); // Looks at center
+            plate.lookAt(0, 6, 0);
 
             plate.castShadow = true;
             plate.receiveShadow = true;
 
             // Add outline to plate
-            const plateLine = new THREE.LineSegments(plateEdges, new THREE.LineBasicMaterial({ color: this.color }));
+            const plateLine = new THREE.LineSegments(plateEdges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3 }));
             plate.add(plateLine);
 
             this.group.add(plate);

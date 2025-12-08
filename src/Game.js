@@ -15,15 +15,25 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { RectAreaLightHelper } from 'three/addons/helpers/RectAreaLightHelper.js';
+import { GodRaysPass } from './GodRaysPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 export class Game {
     constructor(options = {}) {
         this.container = document.getElementById('game-container');
 
         // Scene Setup
+        // Scene Setup
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(MapTheme.colors.sky);
-        this.scene.fog = new THREE.FogExp2(MapTheme.colors.fog, 0.002);
+        this.scene.background = new THREE.Color(0x000511); // Void Black
+
+        // Dense Fog for "Void" effect
+        this.scene.fog = new THREE.FogExp2(0x000511, 0.0015);
+
+        // Initialize RectAreaLight
+        RectAreaLightUniformsLib.init();
 
         // Renderer Setup
         if (options.renderer) {
@@ -102,20 +112,20 @@ export class Game {
             MapTheme.lighting.sunColor,
             MapTheme.lighting.sunIntensity
         );
-        dirLight.position.set(60, 120, 40);
+        dirLight.position.set(100, 300, 100); // Raised high
         dirLight.castShadow = true;
 
-        // High-res shadows
-        dirLight.shadow.mapSize.width = 4096;
-        dirLight.shadow.mapSize.height = 4096;
+        // High-res shadows (Optimized)
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
 
         // Tighter shadow frustum for sharpness
         dirLight.shadow.camera.near = 10;
-        dirLight.shadow.camera.far = 400;
-        dirLight.shadow.camera.left = -180;
-        dirLight.shadow.camera.right = 180;
-        dirLight.shadow.camera.top = 180;
-        dirLight.shadow.camera.bottom = -180;
+        dirLight.shadow.camera.far = 600; // Increased far plane
+        dirLight.shadow.camera.left = -200;
+        dirLight.shadow.camera.right = 200;
+        dirLight.shadow.camera.top = 200;
+        dirLight.shadow.camera.bottom = -200;
 
         // Bias to fix aliasing artifacts (acne/peter-panning)
         dirLight.shadow.bias = -0.0005;
@@ -169,20 +179,89 @@ export class Game {
         this.vfx.setCamera(this.camera.instance);
         this.input = new Input(this.scene, this.camera.instance, this.champion, this.map, this);
 
-        // Post-Processing (Must be after camera)
-        this.composer = new EffectComposer(this.renderer);
+        // Post-Processing Setup
+        this.BLOOM_SCENE = 1;
+        this.bloomLayer = new THREE.Layers();
+        this.bloomLayer.set(this.BLOOM_SCENE);
+        this.darkMaterial = new THREE.MeshBasicMaterial({ color: 'black' });
+        this.materials = {};
 
-        const renderPass = new RenderPass(this.scene, this.camera.instance);
-        this.composer.addPass(renderPass);
+        const renderScene = new RenderPass(this.scene, this.camera.instance);
 
+        // 1. Bloom Composer (Renders glowing objects only)
         const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
-        bloomPass.threshold = 0.7; // Only very bright things glow
-        bloomPass.strength = 0.6;  // Moderate glow
+        bloomPass.threshold = 0;
+        bloomPass.strength = 1.5; // High strength for the isolated layer
         bloomPass.radius = 0.5;
-        this.composer.addPass(bloomPass);
+
+        this.bloomComposer = new EffectComposer(this.renderer);
+        this.bloomComposer.renderToScreen = false;
+        this.bloomComposer.addPass(renderScene);
+        this.bloomComposer.addPass(bloomPass);
+
+        // 2. Final Composer (Mixes Scene + GodRays + Bloom)
+        this.finalComposer = new EffectComposer(this.renderer);
+        this.finalComposer.addPass(renderScene);
+
+        // God Rays
+        // Sun position in world space (matches dirLight position)
+        const sunPos = new THREE.Vector3(100, 300, 100);
+
+        // Add Visible Planet for God Rays (Nearby Planet)
+        const sunGeo = new THREE.SphereGeometry(60, 64, 64);
+        const sunMat = new THREE.MeshStandardMaterial({
+            color: 0xaaccff, // Pale Blue
+            emissive: 0x5588ff,
+            emissiveIntensity: 1.0,
+            roughness: 0.5
+        });
+        const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+        sunMesh.position.copy(sunPos);
+        sunMesh.layers.enable(1); // Bloom it too!
+        this.scene.add(sunMesh);
+
+        const godRaysPass = new GodRaysPass(this.scene, this.camera.instance, sunPos, {
+            bgColor: 0x000511,
+            sunColor: 0xaaccff, // Match planet color
+            intensity: 0.5 // Softer rays
+        });
+        this.finalComposer.addPass(godRaysPass);
+
+        // Mix Pass (Combines Final Scene with Bloom Texture)
+        const mixPass = new ShaderPass(
+            new THREE.ShaderMaterial({
+                uniforms: {
+                    baseTexture: { value: null },
+                    bloomTexture: { value: this.bloomComposer.renderTarget2.texture },
+                    bloomStrength: { value: 1.0 } // Adjust mixing strength
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D baseTexture;
+                    uniform sampler2D bloomTexture;
+                    uniform float bloomStrength;
+                    varying vec2 vUv;
+                    void main() {
+                        gl_FragColor = ( texture2D( baseTexture, vUv ) + texture2D( bloomTexture, vUv ) * bloomStrength );
+                    }
+                `,
+                defines: {}
+            }), 'baseTexture'
+        );
+        mixPass.needsSwap = true;
+        this.finalComposer.addPass(mixPass);
 
         const outputPass = new OutputPass();
-        this.composer.addPass(outputPass);
+        this.finalComposer.addPass(outputPass);
+
+        // Store composer reference for resize (we'll resize both)
+        this.composer = this.finalComposer; // For compatibility with existing resize code, but we need to handle bloomComposer too
 
         this.waveManager = new WaveManager(this);
 

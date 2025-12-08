@@ -30,7 +30,7 @@ export class GameMap {
         const midLane = new THREE.Mesh(midGeo, laneMat);
         midLane.rotation.x = -Math.PI / 2;
         midLane.rotation.z = -Math.PI / 4;
-        midLane.position.y = 0.01;
+        midLane.position.y = 0.1; // Lanes on top
         midLane.receiveShadow = true;
         this.scene.add(midLane);
 
@@ -39,7 +39,7 @@ export class GameMap {
         const leftGeo = new THREE.PlaneGeometry(14, 330);
         const leftLane = new THREE.Mesh(leftGeo, laneMat);
         leftLane.rotation.x = -Math.PI / 2;
-        leftLane.position.set(-165, 0.01, 0);
+        leftLane.position.set(-165, 0.1, 0);
         leftLane.receiveShadow = true;
         this.scene.add(leftLane);
 
@@ -47,7 +47,7 @@ export class GameMap {
         const topGeo = new THREE.PlaneGeometry(330, 14);
         const topLane = new THREE.Mesh(topGeo, laneMat);
         topLane.rotation.x = -Math.PI / 2;
-        topLane.position.set(0, 0.01, -165);
+        topLane.position.set(0, 0.1, -165);
         topLane.receiveShadow = true;
         this.scene.add(topLane);
 
@@ -56,7 +56,7 @@ export class GameMap {
         const botGeo = new THREE.PlaneGeometry(330, 14);
         const botLane = new THREE.Mesh(botGeo, laneMat);
         botLane.rotation.x = -Math.PI / 2;
-        botLane.position.set(0, 0.01, 165);
+        botLane.position.set(0, 0.1, 165);
         botLane.receiveShadow = true;
         this.scene.add(botLane);
 
@@ -64,35 +64,27 @@ export class GameMap {
         const rightGeo = new THREE.PlaneGeometry(14, 330);
         const rightLane = new THREE.Mesh(rightGeo, laneMat);
         rightLane.rotation.x = -Math.PI / 2;
-        rightLane.position.set(165, 0.01, 0);
+        rightLane.position.set(165, 0.1, 0);
         rightLane.receiveShadow = true;
         this.scene.add(rightLane);
 
         // River (Diagonal crossing Mid)
-        const riverGeo = new THREE.PlaneGeometry(600, 24); // Slightly narrower river too
+        const riverGeo = new THREE.PlaneGeometry(600, 24);
         const river = new THREE.Mesh(riverGeo, MapTheme.materials.river);
         river.rotation.x = -Math.PI / 2;
         river.rotation.z = Math.PI / 4;
-        river.position.y = 0.02;
+        river.position.y = 0.05; // River below lanes
         river.receiveShadow = true;
         this.scene.add(river);
 
         this.createWalls();
 
-        // Jungle - Large Diamond Nodes
+        // Jungle Buildings (Obstacles)
+        this.createJungleObstacles();
+
+        // Removed manual Diamond Obstacles
         // Q1 (Top-Left)
-        this.createDiamondObstacle(-75, -75, 50);
-        // Q4 (Bot-Right)
-        this.createDiamondObstacle(75, 75, 50);
-
-        // Add some smaller diamonds to "carve" more interesting shapes?
-        this.createDiamondObstacle(-40, -100, 20);
-        this.createDiamondObstacle(-100, -40, 20);
-
-        this.createDiamondObstacle(40, 100, 20);
-        this.createDiamondObstacle(100, 40, 20);
-
-        // Removed Q2 and Q3 as they block the diagonal Mid Lane
+        // this.createDiamondObstacle(-75, -75, 50); ...
 
         // Bases (Platforms)
         const baseGeo = new THREE.BoxGeometry(45, 0.2, 45);
@@ -113,8 +105,87 @@ export class GameMap {
         this.createNexus(-165, 165, 'blue');
         this.createNexus(165, -165, 'red');
 
+        // Base Area Lights (Replicating BPCEM Example)
+        const width = 100;
+        const height = 100;
+        const intensity = 5.0;
+
+        // Blue Base Light
+        const blueRectLight = new THREE.RectAreaLight(0x0088ff, intensity, width, height);
+        blueRectLight.position.set(-165, 20, 165);
+        blueRectLight.lookAt(0, 0, 0);
+        this.scene.add(blueRectLight);
+        // const blueRectLightHelper = new RectAreaLightHelper(blueRectLight);
+        // blueRectLight.add(blueRectLightHelper);
+
+        // Red Base Light
+        const redRectLight = new THREE.RectAreaLight(0xff4400, intensity, width, height);
+        redRectLight.position.set(165, 20, -165);
+        redRectLight.lookAt(0, 0, 0);
+        this.scene.add(redRectLight);
+        // const redRectLightHelper = new RectAreaLightHelper(redRectLight);
+        // redRectLight.add(redRectLightHelper);
+
         // Towers
         this.createTowers();
+
+        // Background Buildings (Cityscape)
+        this.createBackgroundBuildings();
+    }
+
+    createBackgroundBuildings() {
+        const count = 800;
+        const geometry = new THREE.BoxGeometry(10, 1, 10);
+        // Move pivot to bottom so scaling Y grows up
+        geometry.translate(0, 0.5, 0);
+
+        const material = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: MapTheme.materials.wall.map, // Use the shared tech texture
+            bumpMap: MapTheme.materials.wall.bumpMap,
+            bumpScale: 0.5,
+            roughness: 0.2,
+            metalness: 0.8,
+            flatShading: false
+        });
+
+        const mesh = new THREE.InstancedMesh(geometry, material, count);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // Static is fine too but Dynamic allows updates
+
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+
+        for (let i = 0; i < count; i++) {
+            // Random position in a ring outside the map
+            const angle = Math.random() * Math.PI * 2;
+            const radius = 220 + Math.random() * 300; // 220 to 520
+
+            dummy.position.x = Math.cos(angle) * radius;
+            dummy.position.z = Math.sin(angle) * radius;
+
+            // Height variation
+            const height = 20 + Math.random() * 80;
+            dummy.scale.set(1 + Math.random() * 2, height, 1 + Math.random() * 2);
+
+            // Y position: Start below and rise up, or just sit on a theoretical "floor" far below?
+            // Let's make them float at various heights or sit on a plane y=-50
+            dummy.position.y = -50;
+
+            dummy.rotation.y = Math.random() * Math.PI;
+
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+
+            // Random Dark Color
+            const gray = 0.05 + Math.random() * 0.1;
+            color.setRGB(gray, gray, gray + 0.1); // Bluish tint
+            mesh.setColorAt(i, color);
+        }
+
+        mesh.instanceColor.needsUpdate = true;
+        mesh.receiveShadow = true;
+        // mesh.castShadow = true; // Too expensive for 800 buildings? Maybe.
+        this.scene.add(mesh);
     }
 
     createNexus(x, z, team) {
@@ -124,6 +195,32 @@ export class GameMap {
         if (this.game && this.game.registerHoverable) {
             this.game.registerHoverable(nexus, nexus.group);
         }
+
+        // Add RectAreaLights for Glow
+        const color = team === 'blue' ? 0x0088ff : 0xff4400;
+        const intensity = 5.0;
+        const width = 10;
+        const height = 10;
+
+        // 4 Lights facing outward from center
+        const offsets = [
+            { x: 10, z: 0, ry: -Math.PI / 2 },
+            { x: -10, z: 0, ry: Math.PI / 2 },
+            { x: 0, z: 10, ry: Math.PI },
+            { x: 0, z: -10, ry: 0 }
+        ];
+
+        offsets.forEach(off => {
+            const rectLight = new THREE.RectAreaLight(color, intensity, width, height);
+            rectLight.position.set(x + off.x, 5, z + off.z);
+            rectLight.rotation.y = off.ry;
+            // Look away from center
+            rectLight.layers.enable(1); // Bloom
+            this.scene.add(rectLight);
+            // Optional: Helper
+            // const rectLightHelper = new THREE.RectAreaLightHelper( rectLight );
+            // this.scene.add( rectLightHelper );
+        });
     }
 
     createTowers() {
@@ -183,16 +280,32 @@ export class GameMap {
 
     createWalls() {
         // Outer boundary walls (375x375 map)
-        const wallHeight = 30;
+        const wallHeight = 10; // Lowered from 30
         const wallThickness = 10;
         const mapSize = 375;
-        const wallMat = MapTheme.materials.wall;
+
+        // Matte Wall Material (Flat styling, Darker)
+        const wallMat = new THREE.MeshStandardMaterial({
+            color: 0x001133, // Darker blue
+            roughness: 1.0, // Matte
+            metalness: 0.0,
+            transparent: true,
+            opacity: 0.8, // Less transparent
+            side: THREE.DoubleSide,
+            flatShading: true
+        });
 
         // Top wall
         this.createObstacle(
             new THREE.BoxGeometry(mapSize + wallThickness * 2, wallHeight, wallThickness),
             0, wallHeight / 2, -(mapSize / 2 + wallThickness / 2),
             wallMat
+        );
+        // Top Wall Cap (Two-tone)
+        this.createVisual(
+            new THREE.BoxGeometry(mapSize + wallThickness * 2, 1, wallThickness + 2),
+            0, wallHeight + 0.5, -(mapSize / 2 + wallThickness / 2),
+            new THREE.MeshStandardMaterial({ color: 0x000511, roughness: 1.0, metalness: 0.0 })
         );
 
         // Bottom wall
@@ -201,19 +314,37 @@ export class GameMap {
             0, wallHeight / 2, (mapSize / 2 + wallThickness / 2),
             wallMat
         );
+        // Bottom Wall Cap
+        this.createVisual(
+            new THREE.BoxGeometry(mapSize + wallThickness * 2, 1, wallThickness + 2),
+            0, wallHeight + 0.5, (mapSize / 2 + wallThickness / 2),
+            new THREE.MeshStandardMaterial({ color: 0x000511, roughness: 1.0, metalness: 0.0 })
+        );
 
-        // Left wall
+        // Left wall (Shortened)
         this.createObstacle(
-            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize),
+            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize - 0.2),
             -(mapSize / 2 + wallThickness / 2), wallHeight / 2, 0,
             wallMat
         );
+        // Left Wall Cap
+        this.createVisual(
+            new THREE.BoxGeometry(wallThickness + 2, 1, mapSize - 0.2),
+            -(mapSize / 2 + wallThickness / 2), wallHeight + 0.5, 0,
+            new THREE.MeshStandardMaterial({ color: 0x000511, roughness: 1.0, metalness: 0.0 })
+        );
 
-        // Right wall
+        // Right wall (Shortened)
         this.createObstacle(
-            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize),
+            new THREE.BoxGeometry(wallThickness, wallHeight, mapSize - 0.2),
             (mapSize / 2 + wallThickness / 2), wallHeight / 2, 0,
             wallMat
+        );
+        // Right Wall Cap
+        this.createVisual(
+            new THREE.BoxGeometry(wallThickness + 2, 1, mapSize - 0.2),
+            (mapSize / 2 + wallThickness / 2), wallHeight + 0.5, 0,
+            new THREE.MeshStandardMaterial({ color: 0x000511, roughness: 1.0, metalness: 0.0 })
         );
     }
 
@@ -256,8 +387,104 @@ export class GameMap {
         this.obstacles.push(box);
     }
 
+    createVisual(geometry, x, y, z, material) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.scene.add(mesh);
+    }
+
+    createJungleObstacles() {
+        const count = 100;
+        const geometry = new THREE.BoxGeometry(1, 1, 1);
+        geometry.translate(0, 0.5, 0); // Pivot at bottom
+        const material = new THREE.MeshStandardMaterial({
+            color: 0xffffff, // White for tinting
+            roughness: 0.1,
+            metalness: 0.6,
+            flatShading: true
+        });
+
+        const mesh = new THREE.InstancedMesh(geometry, material, count);
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+
+        // Quadrant centers
+        const centers = [
+            { x: -90, z: -90 }, // Top Left
+            { x: 90, z: -90 },  // Top Right (Wait, Top Right is Red Base side? No, Red Base is 165, -165. Top Right quadrant is valid jungle)
+            { x: -90, z: 90 },  // Bot Left
+            { x: 90, z: 90 }    // Bot Right
+        ];
+
+        let idx = 0;
+        centers.forEach(center => {
+            for (let i = 0; i < 25; i++) {
+                if (idx >= count) break;
+
+                // Random pos around center
+                const ox = (Math.random() - 0.5) * 100;
+                const oz = (Math.random() - 0.5) * 100;
+                const x = center.x + ox;
+                const z = center.z + oz;
+
+                // Avoid main lanes (Simple checks)
+                // Mid Lane: |x - z| < width? No, x+z approx 0?
+                // Mid lane is x = -z (TopLeft to BotRight? No, Mid is BotLeft to TopRight? 
+                // Let's check createMap: midLane rot z = -PI/4. 
+                // Points: (-165, 165) is Blue Base. (165, -165) is Red Base.
+                // So Mid Lane connects (-165, 165) and (165, -165).
+                // Equation: z = -x.
+                // Distance from x+z=0.
+                if (Math.abs(x + z) < 30) continue; // Too close to Mid Lane
+
+                // River: z = x. (TopLeft to BotRight).
+                // Equation: z = x.
+                // Distance from x-z=0.
+                if (Math.abs(x - z) < 30) continue; // Too close to River
+
+                // Base proximity
+                if (x * x + z * z > 140 * 140) continue; // Keep inside map
+
+                dummy.position.set(x, 0, z);
+                const w = 10 + Math.random() * 15;
+                const h = 15 + Math.random() * 25;
+                const d = 10 + Math.random() * 15;
+                dummy.scale.set(w, h, d);
+                dummy.rotation.y = Math.random() * Math.PI * 0.5;
+                dummy.updateMatrix();
+                mesh.setMatrixAt(idx, dummy.matrix);
+
+                // Random Color
+                const r = Math.random();
+                if (r > 0.7) color.setHex(0x001a33); // Dark Blue
+                else if (r > 0.4) color.setHex(0x002244); // Lighter Blue
+                else color.setHex(0x000a1a); // Blackish
+                mesh.setColorAt(idx, color);
+
+                idx++;
+
+                // Collision Box
+                // Approximate box for collision (AABB)
+                // Since rotated, AABB might be larger.
+                // For simplicity, create a Box3 that covers the rotated volume roughly
+                const maxDim = Math.max(w, d) * 1.0; // Margin
+                const colBox = new THREE.Box3();
+                colBox.min.set(x - maxDim / 2, 0, z - maxDim / 2);
+                colBox.max.set(x + maxDim / 2, h, z + maxDim / 2);
+                this.obstacles.push(colBox);
+            }
+        });
+
+        mesh.instanceColor.needsUpdate = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.scene.add(mesh);
+    }
+
     getWalls() {
-        return this.obstacles; // Renamed conceptually to walls, but keeping prop name for now
+        return this.obstacles;
     }
 
     getObstacles() {

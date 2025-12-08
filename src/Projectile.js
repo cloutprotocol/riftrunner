@@ -38,10 +38,18 @@ export class Projectile {
             metalness: 0.5
         });
         this.mesh = new THREE.Mesh(geometry, material);
+        this.mesh.castShadow = true;
+        this.mesh.receiveShadow = true;
+
+        // Enable Bloom Layer
+        this.mesh.layers.enable(1);
+
         this.mesh.position.copy(this.position);
 
         // Light
-        this.light = new THREE.PointLight(color, 2, 10);
+        this.light = new THREE.PointLight(this.color, 2, 8);
+        this.light.position.set(0, 0, 0);
+        this.light.layers.enable(1); // Bloom the light too? (Doesn't affect mesh, but good practice)
         this.mesh.add(this.light);
 
         this.scene.add(this.mesh);

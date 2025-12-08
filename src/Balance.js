@@ -7,6 +7,7 @@ export const Balance = {
     scalingInterval: 90,    // minion stat ramp interval (seconds)
     extraMeleeInterval: 12 * 60, // add +1 melee every 12 minutes (prototype simplification)
     extraMeleeMax: 2,       // cap extra melee to avoid runaway counts
+    maxActive: 40           // hard cap on total active minions on map
   },
 
   minionTemplates: {

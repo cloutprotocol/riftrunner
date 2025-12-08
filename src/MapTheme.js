@@ -2,24 +2,24 @@ import * as THREE from 'three';
 
 export const MapTheme = {
     colors: {
-        ground: 0x1a1a1a,
-        lane: 0x2a2a2a,
-        river: 0x0a1a2a,
-        wall: 0x151515,
-        blueBase: 0x001133,
-        redBase: 0x330505,
-        fog: 0x080c12,
-        sky: 0x080c12
+        ground: 0x001133, // Deep blue ground
+        lane: 0x002244,   // Slightly lighter blue lane
+        river: 0x003366,  // River
+        wall: 0x003399,   // Glassy blue wall base
+        blueBase: 0x0088ff,
+        redBase: 0xff4400,
+        fog: 0x000511,    // Deep blue fog
+        sky: 0x000511     // Deep blue sky
     },
 
     lighting: {
         sunColor: 0xffffff,
-        sunIntensity: 1.5,
+        sunIntensity: 2.0, // Boosted
         hemiSky: 0x88bbff,
         hemiGround: 0x334433,
-        hemiIntensity: 0.8,
+        hemiIntensity: 1.0, // Boosted
         ambientColor: 0x404040,
-        ambientIntensity: 0.5
+        ambientIntensity: 0.8 // Boosted
     },
 
     // Filled in below after we create the gradientMap
@@ -45,27 +45,86 @@ export const MapTheme = {
         texture.generateMipmaps = false;
         texture.needsUpdate = true;
         return texture;
+    },
+    // Helper to create a procedural Tech/Grid texture
+    createTechTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        // Dark background
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Grid lines
+        ctx.strokeStyle = '#333333';
+        ctx.lineWidth = 2;
+        const step = 64;
+
+        for (let i = 0; i <= 512; i += step) {
+            ctx.beginPath();
+            ctx.moveTo(i, 0);
+            ctx.lineTo(i, 512);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(0, i);
+            ctx.lineTo(512, i);
+            ctx.stroke();
+        }
+
+        // Random tech panels
+        ctx.fillStyle = '#222222';
+        for (let i = 0; i < 20; i++) {
+            const x = Math.floor(Math.random() * 8) * 64;
+            const y = Math.floor(Math.random() * 8) * 64;
+            const w = Math.floor(Math.random() * 2 + 1) * 64;
+            const h = Math.floor(Math.random() * 2 + 1) * 64;
+            ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(4, 4);
+        return texture;
     }
 };
 
 // Create gradient and materials once:
 const gradientMap = MapTheme.createGradientMap();
+const techTexture = MapTheme.createTechTexture();
 
-// Base toon materials
-MapTheme.materials.ground = new THREE.MeshToonMaterial({
+// Base materials (Updated to Standard for Neon/Glass look)
+MapTheme.materials.ground = new THREE.MeshStandardMaterial({
     color: MapTheme.colors.ground,
-    gradientMap
+    map: techTexture,
+    bumpMap: techTexture,
+    bumpScale: 0.5,
+    roughness: 0.8,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.95
 });
 
-MapTheme.materials.lane = new THREE.MeshToonMaterial({
+MapTheme.materials.lane = new THREE.MeshStandardMaterial({
     color: MapTheme.colors.lane,
-    gradientMap
+    map: techTexture,
+    bumpMap: techTexture,
+    bumpScale: 0.2,
+    roughness: 0.2, // Glossy to reflect RectAreaLights
+    metalness: 0.6
 });
 
-MapTheme.materials.wall = new THREE.MeshToonMaterial({
-    color: 0x333333, // Lighter grey
-    emissive: 0x111111, // Slight self-illumination
-    gradientMap
+MapTheme.materials.wall = new THREE.MeshStandardMaterial({
+    color: MapTheme.colors.wall,
+    map: techTexture,
+    bumpMap: techTexture,
+    bumpScale: 1.0,
+    roughness: 0.3,
+    metalness: 0.5,
+    flatShading: false // Smooth for texture
 });
 
 MapTheme.materials.blueBase = new THREE.MeshToonMaterial({
@@ -78,9 +137,11 @@ MapTheme.materials.redBase = new THREE.MeshToonMaterial({
     gradientMap
 });
 
-// River: more PBR-ish but still stylized
+// River: Void Rift (Dark, Reflective, Glowing edges?)
 MapTheme.materials.river = new THREE.MeshStandardMaterial({
-    color: MapTheme.colors.river,
-    roughness: 0.2,
-    metalness: 0.1
+    color: 0x000000,
+    roughness: 0.1,
+    metalness: 0.8, // High reflection
+    emissive: 0x001133,
+    emissiveIntensity: 0.2
 });

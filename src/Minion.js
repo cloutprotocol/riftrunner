@@ -15,20 +15,14 @@ const MinionAssets = {
         this.geometries.caster = new THREE.ConeGeometry(0.9, 1.6, 6);
         this.geometries.siege = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
 
-        // Edges
-        this.geometries.meleeEdges = new THREE.EdgesGeometry(this.geometries.melee);
-        this.geometries.casterEdges = new THREE.EdgesGeometry(this.geometries.caster);
-        this.geometries.siegeEdges = new THREE.EdgesGeometry(this.geometries.siege);
-
         // Materials (Toon)
         const toonMat = (col) => new THREE.MeshToonMaterial({
             color: col,
-            // Removed emissive to prevent color washing/tinting issues
         });
 
         this.materials.blueMelee = toonMat(0x3b6cff);
         this.materials.redMelee = toonMat(0xff3b3b);
-        this.materials.blueCaster = toonMat(0x3b6cff); // Same color for now, distinct geo
+        this.materials.blueCaster = toonMat(0x3b6cff);
         this.materials.redCaster = toonMat(0xff3b3b);
         this.materials.siege = toonMat(0xffaa00);
 
@@ -36,21 +30,18 @@ const MinionAssets = {
     },
     get(type, team) {
         this.init();
-        let geo, mat, edges;
+        let geo, mat;
         if (type === 'siege') {
             geo = this.geometries.siege;
             mat = this.materials.siege;
-            edges = this.geometries.siegeEdges;
         } else if (type === 'caster') {
             geo = this.geometries.caster;
             mat = team === 'blue' ? this.materials.blueCaster : this.materials.redCaster;
-            edges = this.geometries.casterEdges;
         } else {
             geo = this.geometries.melee;
             mat = team === 'blue' ? this.materials.blueMelee : this.materials.redMelee;
-            edges = this.geometries.meleeEdges;
         }
-        return { geometry: geo, material: mat, edges: edges };
+        return { geometry: geo, material: mat };
     }
 };
 
@@ -76,9 +67,8 @@ export class Minion {
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
 
-        // Add Outline (Shared Geometry)
-        const line = new THREE.LineSegments(assets.edges, new THREE.LineBasicMaterial({ color: 0xffffff }));
-        this.mesh.add(line);
+        // Enable Bloom Layer for Minions (optional, but looks cool)
+        // this.mesh.layers.enable(1); 
 
         this.group.add(this.mesh);
 

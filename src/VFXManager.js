@@ -57,7 +57,7 @@ export class VFXManager {
     }
 
     createExplosion(position, color, size = 0.5) {
-        const count = 20;
+        const count = 8; // Reduced from 20 for performance
         // Create a temporary geometry for this burst if size differs from default
         // Optimization: For now just scale the mesh
         for (let i = 0; i < count; i++) {
@@ -89,7 +89,7 @@ export class VFXManager {
         this.createCastRing(position, radius, color, 0.4);
 
         // Debris / Dust
-        const count = 8;
+        const count = 4; // Reduced from 8
         for (let i = 0; i < count; i++) {
             const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
             particle.material.color.setHex(color);

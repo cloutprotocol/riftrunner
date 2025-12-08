@@ -19,23 +19,28 @@ export class Nexus {
         this.xpValue = Balance.xp.perNexus;
         this.goldValue = Balance.gold.nexus;
 
-        // Visuals
+        // Visuals (Glassy Monolith)
         const geometry = new THREE.BoxGeometry(8, 8, 8);
-        const color = team === 'blue' ? 0x0000ff : 0xff0000;
-        const material = new THREE.MeshToonMaterial({
+        const color = team === 'blue' ? 0x0088ff : 0xff4400;
+        const material = new THREE.MeshStandardMaterial({
             color: color,
+            roughness: 0.2,
+            metalness: 0.0, // No metal to ensure color visibility
             emissive: color,
-            emissiveIntensity: 0.5
+            emissiveIntensity: 2.0, // Glow brighter
+            transparent: true,
+            opacity: 0.9
         });
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.position.y = 4;
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
+        this.mesh.layers.enable(1); // Bloom
         this.group.add(this.mesh);
 
         // Outline
         const edges = new THREE.EdgesGeometry(geometry);
-        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff }));
+        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
         this.mesh.add(line);
 
         // Rotating Rings
