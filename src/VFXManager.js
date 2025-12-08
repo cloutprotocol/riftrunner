@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FloorAbility } from './FloorAbility.js';
 
 export class VFXManager {
     constructor(scene, renderer = null, camera = null, domRoot = null) {
@@ -12,6 +13,10 @@ export class VFXManager {
         this.trailModulo = (PERF && typeof PERF.trailModulo === 'number') ? Math.max(1, Math.floor(PERF.trailModulo)) : 1;
         this.maxParticles = (PERF && typeof PERF.maxParticles === 'number') ? Math.max(50, Math.floor(PERF.maxParticles)) : 2000;
         this._trailTick = 0;
+        this._trailLastTime = new WeakMap(); // per-target last spawn timestamp
+
+        // Ground (floor) ability effects
+        this.floorAbilities = [];
 
         // Rain system
         this.rain = {
@@ -130,10 +135,14 @@ export class VFXManager {
     }
 
     createTrail(target, color) {
-        // Throttle by modulo and cap particle count
-        this._trailTick = (this._trailTick + 1) | 0;
-        if (this.trailModulo > 1 && (this._trailTick % this.trailModulo) !== 0) return;
+        // Per-target throttle and global cap
         if (this.particles.length >= this.maxParticles) return;
+        const now = performance.now() * 0.001;
+        const last = this._trailLastTime.get(target) || 0;
+        // Minimum interval: 1 / (60 / trailModulo). trailModulo=3 -> 20 FPS per target
+        const minInterval = (this.trailModulo <= 1) ? (1 / 60) : (this.trailModulo / 60);
+        if (now - last < minInterval) return;
+        this._trailLastTime.set(target, now);
         // Smoother, smaller trail
         const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
         particle.material.color.setHex(color);
@@ -365,6 +374,18 @@ export class VFXManager {
             // Follow camera
             r.points.position.copy(this.camera.position);
         }
+
+        // Floor abilities
+        if (this.floorAbilities.length > 0) {
+            const now = performance.now() * 0.001;
+            for (let i = this.floorAbilities.length - 1; i >= 0; i--) {
+                const fa = this.floorAbilities[i];
+                fa.update(now);
+                if (!fa.active) {
+                    this.floorAbilities.splice(i, 1);
+                }
+            }
+        }
     }
 
     createHitFlash(targetMesh, color = 0xff0000, duration = 0.1) {
@@ -499,5 +520,12 @@ export class VFXManager {
 
         // Rain
         this._disposeRain();
+    }
+
+    // Public API: create a soft pulsing glow/rings on the ground for ability telegraphs
+    createFloorPulse(position, { color = 0x74ccf4, radius = 6.0, duration = 1.6, ringCount = 2, ringWidth = 0.12, pulseSpeed = 1.6 } = {}) {
+        const fx = new FloorAbility(this.scene, position, { color, radius, duration, ringCount, ringWidth, pulseSpeed });
+        this.floorAbilities.push(fx);
+        return fx;
     }
 }

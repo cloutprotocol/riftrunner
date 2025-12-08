@@ -607,7 +607,7 @@ export class GameMap {
             const speed = 0.2 + Math.random() * 0.3;
 
             this.scene.add(group);
-            this.traffic.push({ group, angle, radius, speed, height: group.position.y, scripted: false, lastPos: group.position.clone(), strobe });
+            this.traffic.push({ group, angle, radius, speed, height: group.position.y, scripted: false, lastPos: group.position.clone(), strobe, tailLight, head });
         }
     }
 
@@ -651,6 +651,17 @@ export class GameMap {
     setStreetLightsEnabled(enabled) {
         if (!this.streetLights) return;
         this.streetLights.visible = !!enabled;
+    }
+
+    setStreetLightsMode(mode = 'emissive') {
+        if (!this.streetLights) return;
+        const useLights = mode === 'lights';
+        this.streetLights.traverse((obj) => {
+            if (obj.isLight) {
+                obj.visible = useLights;
+                if (!useLights) obj.intensity = 0.0;
+            }
+        });
     }
 
     // Create police/suspect vehicles for a chase cinematic
@@ -703,6 +714,16 @@ export class GameMap {
                     }
                 }
             });
+        });
+    }
+
+    setTrafficPointLightsEnabled(enabled) {
+        if (!this.traffic) return;
+        this.traffic.forEach(t => {
+            if (!t) return;
+            if (t.tailLight) t.tailLight.visible = !!enabled;
+            if (t.head) t.head.visible = !!enabled;
+            if (t.strobe) t.strobe.visible = !!enabled;
         });
     }
 

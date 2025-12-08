@@ -219,7 +219,7 @@ export class DemoMode {
             const qCam = new THREE.Quaternion().setFromRotationMatrix(lookMat);
             slerpQuatTo(cam, qCam, 6.0);
             if (this.currentGame.vfx) this.currentGame.vfx.enableRain(true, { count: 800, area: new THREE.Vector3(90, 70, 90), speed: 80 });
-            if (this.currentGame.map) { this.currentGame.map.ensureStreetLights(); this.currentGame.map.setStreetLightsEnabled(true); }
+            if (this.currentGame.map) { this.currentGame.map.ensureStreetLights(); this.currentGame.map.setStreetLightsEnabled(true); this.currentGame.map.setStreetLightsMode('lights'); }
             if (this.intro.t >= this.intro.dur[1]) this.nextIntroStep();
             return;
         }
@@ -315,6 +315,11 @@ export class DemoMode {
         if (this._heli) this._heli.scripted = false;
         // Remove chase vehicles
         if (this._chase) { this.currentGame.map.removeChase(); this._chase = null; }
+        // Apply configured street light mode after intro
+        if (this.currentGame.map && typeof this.currentGame.map.setStreetLightsMode === 'function') {
+            const mode = (window.RIFT_PERF && window.RIFT_PERF.streetLightsMode) || 'emissive';
+            this.currentGame.map.setStreetLightsMode(mode);
+        }
     }
 
     nextIntroStep() {

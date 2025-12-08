@@ -140,7 +140,8 @@ export class Minion {
         const engageRange = this.stats.attackRange + targetRadius;
 
         // If we have a target and are in range (or close enough to chase effectively off-path)
-        if (this.target && (distToTarget <= engageRange || distToTarget < 10 + targetRadius)) {
+        // Fix: Use aggroRange as the chase limit so we don't ignore acquired targets
+        if (this.target && distToTarget <= this.aggroRange + targetRadius) {
             if (distToTarget <= engageRange && this.spawnGrace <= 0) {
                 if (this.attackCooldown <= 0) {
                     this.attack(this.target, game);

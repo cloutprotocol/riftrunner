@@ -87,8 +87,11 @@ export class GUI {
         btn.href = '?demo=true';
         btn.innerText = 'WATCH DEMO';
         btn.style.position = 'absolute';
-        btn.style.top = '10px';
-        btn.style.right = '10px';
+        // Move to bottom-left to avoid overlapping debug GUI
+        btn.style.bottom = '10px';
+        btn.style.left = '10px';
+        btn.style.top = '';
+        btn.style.right = '';
         btn.style.color = 'white';
         btn.style.fontFamily = '"Jura", sans-serif';
         btn.style.fontSize = '14px';

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BlurredReflector } from './BlurredReflector.js';
 
 // A lightweight ground effect for abilities: animated soft rings + glow on the floor
 // Designed to be cheap (no post dependencies), additive blended, and bloom-friendly.
@@ -10,7 +11,11 @@ export class FloorAbility {
         ringCount = 2,
         ringWidth = 0.12,
         pulseSpeed = 1.6,
-        startTime = performance.now() * 0.001
+        startTime = performance.now() * 0.001,
+        reflection = false,
+        reflectionTexture = 256,
+        reflectionBlur = 2.0,
+        reflectionMix = 1.0
     } = {}) {
         this.scene = scene;
         this.position = position.clone();
@@ -101,7 +106,27 @@ export class FloorAbility {
         this.mesh.position.copy(this.position);
         this.mesh.scale.setScalar(this.radius);
         this.mesh.layers.enable(1); // bloom
+        this.mesh.renderOrder = 2;
         this.scene.add(this.mesh);
+
+        // Optional local blurred reflection under the pulse
+        if (reflection) {
+            const size = Math.max(64, Math.floor(reflectionTexture));
+            const geom = new THREE.PlaneGeometry(this.radius * 2.2, this.radius * 2.2);
+            this.reflector = new BlurredReflector(geom, {
+                color: 0x111111,
+                textureWidth: size,
+                textureHeight: size,
+                blurPixels: reflectionBlur,
+                mixStrength: reflectionMix,
+                multisample: 0
+            });
+            this.reflector.rotation.x = -Math.PI * 0.5;
+            this.reflector.position.copy(this.position);
+            this.reflector.position.y = Math.max(0, this.position.y) - 0.001;
+            this.reflector.renderOrder = 0;
+            this.scene.add(this.reflector);
+        }
     }
 
     update(nowSeconds){
@@ -119,6 +144,10 @@ export class FloorAbility {
         try { this.scene.remove(this.mesh); } catch {}
         try { this.mesh.geometry.dispose(); } catch {}
         try { this.mesh.material.dispose(); } catch {}
+        if (this.reflector) {
+            try { this.scene.remove(this.reflector); } catch {}
+            try { this.reflector.dispose(); } catch {}
+            this.reflector = null;
+        }
     }
 }
-

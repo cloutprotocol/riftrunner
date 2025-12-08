@@ -232,10 +232,13 @@ export class Tower {
         this.crystal.layers.enable(1); // Bloom
         this.group.add(this.crystal);
 
-        // Crystal Light (Glow)
-        const crystalLight = new THREE.PointLight(this.color, 2.0, 15);
-        crystalLight.position.set(0, 0, 0);
-        this.crystal.add(crystalLight);
+        // Crystal Light (Glow) — optional for performance
+        this.crystalLight = new THREE.PointLight(this.color, 2.0, 15);
+        this.crystalLight.position.set(0, 0, 0);
+        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
+        if (!(PERF && PERF.disableTowerPointLights)) {
+            this.crystal.add(this.crystalLight);
+        }
 
         // Armor Plates (Floating Glass Panels)
         this.plates = [];
@@ -285,5 +288,16 @@ export class Tower {
             // Disable collider?
         }
         return dealt;
+    }
+
+    setCrystalLightEnabled(enabled) {
+        if (!this.crystalLight) return;
+        if (enabled) {
+            if (!this.crystalLight.parent) this.crystal.add(this.crystalLight);
+            this.crystalLight.visible = true;
+        } else {
+            this.crystalLight.visible = false;
+            if (this.crystalLight.parent) this.crystal.remove(this.crystalLight);
+        }
     }
 }

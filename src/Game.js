@@ -67,6 +67,9 @@ export class Game {
             shadowType: 'PCFSoft', // 'PCF' | 'PCFSoft'
             disableProjectileLights: true,
             disableTrafficSpotlights: true,
+            disableTrafficPointLights: true,
+            disableTowerPointLights: true,
+            streetLightsMode: 'emissive', // 'emissive' | 'lights'
             disablePost: true,
             bloomStrength: 1.2,
             bloomRadius: 0.35,
@@ -305,7 +308,17 @@ export class Game {
         this.performanceMode = !!window.RIFT_PERF.enabled;
 
         // Keyboard toggle for Performance Mode
-        this._onKeydown = (e) => { if (e.code === 'KeyP') this.togglePerformanceMode(); };
+        this._onKeydown = (e) => {
+            if (e.code === 'KeyP') this.togglePerformanceMode();
+            if (e.code === 'KeyF') {
+                // Debug: drop a floor pulse at champion position
+                try {
+                    const pos = this.champion?.mesh?.position?.clone() || new THREE.Vector3();
+                    pos.y = 0.05;
+                    this.vfx.createFloorPulse(pos, { color: 0x7f00c5, radius: 6.0, duration: 1.8, ringCount: 3, ringWidth: 0.12, pulseSpeed: 1.5, reflection: !!e.shiftKey, reflectionTexture: 256, reflectionBlur: 2.0, reflectionMix: 1.0 });
+                } catch {}
+            }
+        };
         window.addEventListener('keydown', this._onKeydown);
 
         // Resize Handler
@@ -626,6 +639,16 @@ export class Game {
         if (this.map && typeof this.map.setTrafficSpotlightsEnabled === 'function') {
             this.map.setTrafficSpotlightsEnabled(!PERF.disableTrafficSpotlights);
         }
+        // Traffic point lights (head/tail/strobe)
+        if (this.map && typeof this.map.setTrafficPointLightsEnabled === 'function') {
+            this.map.setTrafficPointLightsEnabled(!PERF.disableTrafficPointLights);
+        }
+        // Street lights mode
+        if (this.map && typeof this.map.setStreetLightsMode === 'function') {
+            this.map.ensureStreetLights();
+            this.map.setStreetLightsMode(PERF.streetLightsMode || 'emissive');
+            this.map.setStreetLightsEnabled(true);
+        }
         // Post-processing params
         if (this._bloomPass) {
             if (typeof PERF.bloomStrength === 'number') this._bloomPass.strength = PERF.bloomStrength;
@@ -840,6 +863,14 @@ export class Game {
             if (this.projectiles) this.projectiles.forEach(p => { if (p?.mesh) { p.mesh.castShadow = false; p.mesh.receiveShadow = false; } if (p?.light) { p.light.visible = !window.RIFT_PERF.disableProjectileLights; } });
             // Tower plates
             if (this.map?.towers) this.map.towers.forEach(t => { if (t?.plates) t.plates.forEach(pl => { pl.castShadow = false; pl.receiveShadow = false; }); });
+        }
+
+        // Towers: enable/disable crystal point lights
+        if (this.map?.towers) {
+            const want = !window.RIFT_PERF.disableTowerPointLights;
+            for (const t of this.map.towers) {
+                if (t && typeof t.setCrystalLightEnabled === 'function') t.setCrystalLightEnabled(want);
+            }
         }
     }
 }
