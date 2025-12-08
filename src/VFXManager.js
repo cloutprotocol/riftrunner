@@ -14,6 +14,7 @@ export class VFXManager {
         this.maxParticles = (PERF && typeof PERF.maxParticles === 'number') ? Math.max(50, Math.floor(PERF.maxParticles)) : 2000;
         this._trailTick = 0;
         this._trailLastTime = new WeakMap(); // per-target last spawn timestamp
+        this._missileTrailLastTime = new WeakMap(); // per-target last spawn timestamp
 
         // Ground (floor) ability effects
         this.floorAbilities = [];
@@ -166,24 +167,53 @@ export class VFXManager {
         });
     }
 
-    createExplosion(position, color, size = 0.5) {
+    // Missile-style pixel/smoke trail: denser, tiny white puffs with very short life.
+    createMissileTrail(target, { count = 2, size = 0.22, life = 0.12 } = {}) {
+        if (this.particles.length >= this.maxParticles) return;
+        const now = performance.now() * 0.001;
+        const last = this._missileTrailLastTime.get(target) || 0;
+        // throttle: roughly 45 FPS per target when trailModulo=1
+        const minInterval = (this.trailModulo <= 1) ? (1 / 45) : (this.trailModulo / 45);
+        if (now - last < minInterval) return;
+        this._missileTrailLastTime.set(target, now);
+        for (let i = 0; i < count; i++) {
+            if (this.particles.length >= this.maxParticles) break;
+            const p = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
+            p.material.color.setHex(0xffffff);
+            p.position.copy(target.position);
+            p.position.x += (Math.random() - 0.5) * 0.05;
+            p.position.y += (Math.random() - 0.5) * 0.05;
+            p.position.z += (Math.random() - 0.5) * 0.05;
+            p.scale.setScalar(size * (0.8 + Math.random() * 0.4));
+            p.layers.enable(1);
+            this.scene.add(p);
+            this.particles.push({
+                mesh: p,
+                life: life * (0.8 + Math.random() * 0.4),
+                maxLife: life,
+                velocity: new THREE.Vector3(0, 0, 0)
+            });
+        }
+    }
+
+    createExplosion(position, color, size = 0.5, opts = {}) {
         if (this.particles.length >= this.maxParticles) return;
         // 1. Central Flash
         const flash = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
         flash.material.color.setHex(0xffffff);
         flash.position.copy(position);
-        flash.scale.setScalar(size * 3);
+        flash.scale.setScalar(size * 2.5);
         flash.layers.enable(1);
         this.scene.add(flash);
         this.particles.push({
             mesh: flash,
-            life: 0.1,
-            maxLife: 0.1,
+            life: opts.lite ? 0.06 : 0.1,
+            maxLife: opts.lite ? 0.06 : 0.1,
             velocity: new THREE.Vector3(0, 0, 0)
         });
 
         // 2. Sparks (Fast, Stretched)
-        const sparkCount = 12;
+        const sparkCount = (typeof opts.sparkCount === 'number') ? opts.sparkCount : (opts.lite ? 4 : 12);
         for (let i = 0; i < sparkCount; i++) {
             if (this.particles.length >= this.maxParticles) break;
             const spark = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
@@ -208,20 +238,20 @@ export class VFXManager {
             // For sparks, we want them to align with velocity.
             // We'll handle orientation in update or just let them be "streaks"
             // Let's just make them small round particles moving fast for now, "granular"
-            spark.scale.setScalar(0.3 * size);
+            spark.scale.setScalar((opts.lite ? 0.2 : 0.3) * size);
 
             spark.layers.enable(1);
             this.scene.add(spark);
             this.particles.push({
                 mesh: spark,
-                life: 0.3 + Math.random() * 0.3,
-                maxLife: 0.6,
+                life: (opts.lite ? 0.18 : 0.3) + Math.random() * (opts.lite ? 0.12 : 0.3),
+                maxLife: opts.lite ? 0.3 : 0.6,
                 velocity: velocity
             });
         }
 
         // 3. Debris (Slow, Round, Granular)
-        const debrisCount = 20;
+        const debrisCount = (typeof opts.debrisCount === 'number') ? opts.debrisCount : (opts.lite ? 4 : 20);
         for (let i = 0; i < debrisCount; i++) {
             if (this.particles.length >= this.maxParticles) break;
             const p = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
@@ -231,7 +261,7 @@ export class VFXManager {
             p.material.color = c;
             p.position.copy(position);
 
-            p.scale.setScalar(size * (0.2 + Math.random() * 0.3)); // Small
+            p.scale.setScalar((opts.lite ? size * 0.15 : size * (0.2 + Math.random() * 0.3))); // Small
             p.layers.enable(1);
 
             const speed = 2 + Math.random() * 6;
@@ -244,8 +274,8 @@ export class VFXManager {
             this.scene.add(p);
             this.particles.push({
                 mesh: p,
-                life: 0.5 + Math.random() * 0.5,
-                maxLife: 1.0,
+                life: (opts.lite ? 0.25 : 0.5) + Math.random() * (opts.lite ? 0.25 : 0.5),
+                maxLife: opts.lite ? 0.5 : 1.0,
                 velocity: velocity,
                 gravity: 5.0 // Some gravity
             });

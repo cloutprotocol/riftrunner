@@ -13,6 +13,7 @@ export class Champion {
         this.currentXp = 0;
         this.abilityPoints = 0;
         this.stats = computeChampionStats(this.level);
+        this.movementLocked = false;
         this.speed = this.stats.moveSpeed; // units per second
         this.target = null;
         this.velocity = new THREE.Vector3();
@@ -226,14 +227,14 @@ export class Champion {
                 if (dist < desiredDist - holdTol) {
                     const away = this.mesh.position.clone().sub(targetPos).normalize();
                     const backPoint = targetPos.clone().addScaledVector(away, desiredDist);
-                    this.moveTowards(backPoint, delta);
+                    if (!this.movementLocked) this.moveTowards(backPoint, delta);
                 }
             } else {
                 // Out of range by more than band: move to nearest point on desired ring
                 const away = this.mesh.position.clone().sub(targetPos);
                 const dir = away.lengthSq() > 0.0001 ? away.normalize() : new THREE.Vector3(1, 0, 0);
                 const approachPoint = targetPos.clone().addScaledVector(dir, desiredDist);
-                this.moveTowards(approachPoint, delta);
+                if (!this.movementLocked) this.moveTowards(approachPoint, delta);
             }
         } else if (this.target) {
             // Hover indicator: show range ring if hovering an enemy (not attacking)
@@ -276,6 +277,7 @@ export class Champion {
             lookTarget.y = this.mesh.position.y; // Force same height
             this.mesh.lookAt(lookTarget);
 
+            if (this.movementLocked) return; // ignore pathing while locked
             const moveDistance = this.speed * delta;
 
             // Sliding Collision: Try moving X and Z independently
@@ -322,6 +324,7 @@ export class Champion {
     }
 
     moveTowards(targetPos, delta) {
+        if (this.movementLocked) return;
         const currentPos = this.mesh.position.clone();
         const direction = new THREE.Vector3().subVectors(targetPos, currentPos);
         const distance = direction.length();
@@ -379,7 +382,63 @@ export class Champion {
         this.game.addProjectile(proj);
         // Muzzle Flash
         if (this.game.vfx) {
-            this.game.vfx.createExplosion(startPos, 0xffff66, 0.3);
+            const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+            if (PERF.minionVfxLite) this.game.vfx.createExplosion(startPos, 0xffff66, 0.15, { lite: true });
+            else this.game.vfx.createExplosion(startPos, 0xffff66, 0.25);
+        }
+    }
+
+    // Manual fire toward an arbitrary world point (Space-hold quick shots)
+    fireAtPoint(point) {
+        if (!point) return;
+        const startPos = this.mesh.position.clone();
+        let dir = point.clone().sub(startPos);
+        dir.y = 0;
+        if (dir.lengthSq() < 1e-5) dir.set(0, 0, 1);
+        dir.normalize();
+        const proj = new Projectile(this.scene, startPos, dir, (this.stats.attackRange || 10) + 6, 55, 0xffff66, null);
+        proj.damage = this.stats.attackDamage || 10;
+        proj.damageType = 'physical';
+        proj.source = this;
+        this.game.addProjectile(proj);
+        if (this.game.vfx) {
+            const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+            if (PERF.minionVfxLite) this.game.vfx.createExplosion(startPos, 0xffff66, 0.15, { lite: true });
+            else this.game.vfx.createExplosion(startPos, 0xffff66, 0.25);
+        }
+    }
+
+    setMovementLocked(locked) {
+        this.movementLocked = !!locked;
+        if (locked) {
+            this.target = null;
+            this.marker.visible = false;
+        }
+    }
+
+    // Passive cleave when basic hitting minions
+    onBasicHit(target, dealt, projectile) {
+        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+        if (!PERF.cleaveEnabled) return;
+        if (!target || target.constructor?.name !== 'Minion') return;
+        const radius = Math.max(0.5, PERF.cleaveRadius || 3.5);
+        const pct = Math.max(0, Math.min(1, PERF.cleavePct || 0.35));
+        const center = (projectile && projectile.position) ? projectile.position.clone() : this.mesh.position.clone();
+        const myTeam = this.team;
+        const enemies = this.game.minions.filter(m => m.active && !m.stats.dead && m.team !== myTeam);
+        let any = false;
+        for (const m of enemies) {
+            if (m === target) continue;
+            const d = m.group.position.distanceTo(center);
+            if (d <= radius) {
+                // Apply reduced damage
+                try { m.takeDamage((this.stats.attackDamage || 10) * pct, 'physical'); any = true; } catch {}
+            }
+        }
+        // Cheap ring VFX once when cleave applied
+        if (any && this.game.vfx && PERF.minionVfxLite) {
+            const ringPos = center.clone(); ringPos.y = 0.08;
+            this.game.vfx.createCastRing(ringPos, radius, 0xffdd66, 0.18);
         }
     }
 

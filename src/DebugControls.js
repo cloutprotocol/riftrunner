@@ -31,6 +31,7 @@ export class DebugControls {
             exposure: (window.RIFT_PERF && typeof window.RIFT_PERF.exposure === 'number') ? window.RIFT_PERF.exposure : (this.game.renderer.toneMappingExposure ?? 1.4),
             godRaysEnabled: this.game._godRaysPass ? this.game._godRaysPass.enabled : true,
             godRaysIntensity: this.game._godRaysPass ? (this.game._godRaysPass.godrayCombineUniforms?.fGodRayIntensity?.value ?? 0.5) : 0.5,
+            anamorphicEnabled: !(window.RIFT_PERF && window.RIFT_PERF.disableAnamorphic),
             ssaoEnabled: !!(window.RIFT_PERF && window.RIFT_PERF.enableSSAO),
             ssaoRadius: window.RIFT_PERF?.ssaoRadius ?? 8,
             ssaoMinDistance: window.RIFT_PERF?.ssaoMinDistance ?? 0.005,
@@ -84,6 +85,9 @@ export class DebugControls {
                 window.RIFT_PERF.bloomStrength = ns;
                 this.game._bloomPass.strength = ns;
             }
+        });
+        fPost.add(postParams, 'anamorphicEnabled').name('Anamorphic').onChange((v) => {
+            window.RIFT_PERF.disableAnamorphic = !v; this.game.applyPerfSettings();
         });
         // SSAO
         fPost.add(postParams, 'ssaoEnabled').name('SSAO').onChange((v) => {
@@ -164,7 +168,12 @@ export class DebugControls {
             projectileLights: !(PERF.disableProjectileLights),
             trafficSpotlights: !(PERF.disableTrafficSpotlights),
             trailModulo: this.game.vfx?.trailModulo ?? 1,
-            maxParticles: this.game.vfx?.maxParticles ?? 2000
+            maxParticles: this.game.vfx?.maxParticles ?? 2000,
+            minionVfxLite: PERF.minionVfxLite ?? true,
+            minionDamageNumbers: PERF.minionDamageNumbers ?? false,
+            cleaveEnabled: PERF.cleaveEnabled ?? true,
+            cleaveRadius: PERF.cleaveRadius ?? 3.5,
+            cleavePct: PERF.cleavePct ?? 0.35
         };
         fPerf.add(perfParams, 'perfMode').name('Performance Mode').onChange((v) => {
             this.game.applyPerformanceMode(v);
@@ -203,6 +212,16 @@ export class DebugControls {
         fPerf.add(perfParams, 'maxParticles', 50, 4000, 50).onChange((v) => {
             window.RIFT_PERF.maxParticles = v; if (this.game.vfx) this.game.vfx.setPerfConfig(window.RIFT_PERF);
         });
+        fPerf.add(perfParams, 'minionVfxLite').name('Minion VFX Lite').onChange((v) => {
+            window.RIFT_PERF.minionVfxLite = v;
+        });
+        fPerf.add(perfParams, 'minionDamageNumbers').name('Minion Damage #').onChange((v) => {
+            window.RIFT_PERF.minionDamageNumbers = v;
+        });
+        const fCleave = fPerf.addFolder('Champion Cleave');
+        fCleave.add(perfParams, 'cleaveEnabled').name('Enabled').onChange((v) => { window.RIFT_PERF.cleaveEnabled = v; });
+        fCleave.add(perfParams, 'cleaveRadius', 1.0, 8.0, 0.1).name('Radius').onChange((v) => { window.RIFT_PERF.cleaveRadius = v; });
+        fCleave.add(perfParams, 'cleavePct', 0.05, 1.0, 0.05).name('Damage %').onChange((v) => { window.RIFT_PERF.cleavePct = v; });
 
         fPerf.open();
 
@@ -299,25 +318,29 @@ export class DebugControls {
         } else if (name === 'balanced') {
             Object.assign(PERF, {
                 enabled: false,
-                dpr: 1.5,
-                shadowMapSize: 1536,
-                shadowType: 'PCFSoft',
+                dpr: 1.1,
+                shadowMapSize: 1024,
+                shadowType: 'PCF',
                 disableProjectileLights: false,
                 disableTrafficSpotlights: true,
                 disablePost: false,
-                bloomStrength: 0.9,
-                bloomRadius: 0.3,
-                bloomThreshold: 0.0,
-                bloomMixStrength: 0.7,
+                exposure: 1.4,
+                bloomStrength: 0.25,
+                bloomRadius: 0.35,
+                bloomThreshold: 0.415,
+                bloomMixStrength: 0.65,
+                enableSSAO: false,
+                enableDOF: false,
+                disableAnamorphic: true,
                 trailModulo: 2,
                 maxParticles: 1200
             });
-            if (fog) { fog.density = 0.0010; fog.color.set('#000511'); }
-            this.game.renderer.toneMappingExposure = 1.05;
+            if (fog) { fog.density = 0.0003; fog.color.set('#054f61'); }
+            this.game.renderer.toneMappingExposure = PERF.exposure;
             if (this.game._bloomPass) this.game._bloomPass.enabled = true;
             if (this.game._godRaysPass) this.game._godRaysPass.enabled = false;
             setGodRaysIntensity(0.4);
-            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.7;
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.82;
         } else if (name === 'maxfps') {
             Object.assign(PERF, {
                 enabled: true,

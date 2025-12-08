@@ -108,6 +108,10 @@ export class Minion {
         // Temporary slow state applied by abilities
         this.slowMult = 1.0;
         this.slowTimer = 0.0;
+
+        // Burn DoT
+        this.burnTimer = 0.0;
+        this.burnDps = 0.0;
     }
 
     update(delta, enemies, game) {
@@ -116,6 +120,22 @@ export class Minion {
         // Update HP Bar
         this.healthBar.updateHealth(this.stats.hp, this.stats.maxHp);
         this.healthBar.update(game.camera.instance);
+
+        // Burn damage over time
+        if (this.burnTimer > 0 && !this.stats.dead) {
+            const tick = Math.min(this.burnTimer, delta);
+            const dmg = this.burnDps * tick;
+            if (dmg > 0) this.takeDamage(dmg, 'magic');
+            // Subtle emissive pulse
+            if (this.mesh && this.mesh.material && this.mesh.material.emissive) {
+                const e = 0.6 + 0.4 * Math.random();
+                this.mesh.material.emissiveIntensity = Math.max(this.mesh.material.emissiveIntensity || 0.5, e);
+            }
+            this.burnTimer -= tick;
+            if (this.burnTimer <= 0 && this.mesh?.material?.emissiveIntensity !== undefined) {
+                this.mesh.material.emissiveIntensity = 0.6;
+            }
+        }
 
         if (this.attackCooldown > 0) this.attackCooldown -= delta;
         if (this.spawnGrace > 0) this.spawnGrace -= delta;
@@ -198,6 +218,12 @@ export class Minion {
             this.group.position.z += (Math.random() - 0.5) * 0.5;
             this._stuckTime = 0;
         }
+    }
+
+    applyBurn(dps, duration) {
+        // Refresh burn with higher DPS and longer duration
+        this.burnDps = Math.max(this.burnDps || 0, dps || 0);
+        this.burnTimer = Math.max(this.burnTimer || 0, duration || 0);
     }
 
     moveTowards(targetPos, delta, game) {
@@ -401,8 +427,10 @@ export class Minion {
             game.addProjectile(projectile);
             // Muzzle Flash
             if (game.vfx) {
-                // Small flash at firing point
-                game.vfx.createExplosion(startPos, projectile.color, 0.2);
+                // Small flash at firing point (lite for perf)
+                const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+                if (PERF.minionVfxLite) game.vfx.createExplosion(startPos, projectile.color, 0.15, { lite: true });
+                else game.vfx.createExplosion(startPos, projectile.color, 0.2);
             }
         }
     }

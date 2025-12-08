@@ -27,6 +27,14 @@ export class Projectile {
         this.hitEnemies = true;
         this.hitAllies = false;
         this.destroyOnHit = true;
+        // Optional: only apply one hit per unit (useful for piercing projectiles)
+        this.hitOnce = false;
+        this._hitUnits = new Set();
+        // Optional callback hook for custom on-hit side effects
+        this.onHitEffect = null;
+        // Arming delay: while > 0, projectile won't collide and horizontal speed is zero (useful for "launch up" phase)
+        this.armDelay = 0;
+        this.armed = true;
 
         // Plasma Visuals
         const geometry = new THREE.SphereGeometry(0.3, 16, 16);
@@ -50,14 +58,21 @@ export class Projectile {
         // Light logic moved to Game.js LightManager for performance (pooling)
 
         this.scene.add(this.mesh);
+        this.prevPos = this.position.clone();
+        this.trailType = 'default'; // 'default' | 'missile'
     }
 
     update(delta) {
         if (!this.active) return;
 
-        // Trail Effect
+        // Trail Effect (skip for minion projectiles in lite mode)
         if (this.game && this.game.vfx) {
-            this.game.vfx.createTrail(this.mesh, this.color);
+            const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+            const isFromMinion = this.source && this.source.constructor?.name === 'Minion';
+            if (!isFromMinion || !PERF.minionVfxLite) {
+                if (this.trailType === 'missile' && this.game.vfx.createMissileTrail) this.game.vfx.createMissileTrail(this.mesh, { count: 3, size: 0.2, life: 0.12 });
+                else this.game.vfx.createTrail(this.mesh, this.color);
+            }
         }
 
         // Homing Control
@@ -74,8 +89,19 @@ export class Projectile {
         }
 
         // Movement
-        const moveDist = this.speed * delta;
-        this.position.addScaledVector(this.direction, moveDist);
+        let moveDist = 0;
+        if (this.armDelay > 0) {
+            this.armDelay -= delta;
+            if (this.armDelay <= 0) this.armed = true;
+        } else {
+            this.armed = true;
+        }
+        if (this.armed) {
+            moveDist = this.speed * delta;
+            this.position.addScaledVector(this.direction, moveDist);
+        } else {
+            // While unarmed, we ignore horizontal but still update orientation by vertical velocity
+        }
 
         // Gravity / Arc
         if (this.gravity !== 0) {
@@ -83,7 +109,17 @@ export class Projectile {
             this.position.y += this.velocityY * delta;
         }
 
-        this.mesh.position.copy(this.position);
+        // Orient to movement
+        const newPos = this.position.clone();
+        const deltaVec = newPos.clone().sub(this.prevPos);
+        this.mesh.position.copy(newPos);
+        if (deltaVec.lengthSq() > 1e-6) {
+            const fwd = deltaVec.clone().normalize();
+            const q = new THREE.Quaternion();
+            q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fwd); // cylinder default Y-up
+            this.mesh.quaternion.copy(q);
+        }
+        this.prevPos.copy(newPos);
 
         // Range Check
         if (this.position.distanceTo(this.startPos) >= this.range) {
@@ -92,7 +128,12 @@ export class Projectile {
         }
 
         // Collision Check
-        this.checkCollisions();
+        if (this.armed) this.checkCollisions();
+
+        // Promote speed on arming transition
+        if (this.armed && this.armedSpeed && this.speed !== this.armedSpeed) {
+            this.speed = this.armedSpeed;
+        }
     }
 
     checkCollisions() {
@@ -123,6 +164,8 @@ export class Projectile {
             const hitRadius = this.getHitRadius(unit);
 
             if (dist < this.radius + hitRadius) {
+                if (this.hitOnce && this._hitUnits.has(unit)) continue;
+                if (this.hitOnce) this._hitUnits.add(unit);
                 this.onHit(unit);
                 if (!this.active) break; // Destroyed
             }
@@ -142,8 +185,10 @@ export class Projectile {
 
         // VFX & Feedback
         if (this.game) {
+            const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : {};
+            const isMinion = unit.constructor?.name === 'Minion';
             // Damage Number
-            if (dealt > 0) {
+            if (dealt > 0 && (!isMinion || PERF.minionDamageNumbers)) {
                 this.game.vfx.createDamageNumber(this.getUnitPosition(unit), dealt, {
                     color: this.damageType === 'magic' ? '#ff3bff' : '#ff3b3b'
                 });
@@ -153,7 +198,11 @@ export class Projectile {
             this.game.vfx.createHitFlash(unit.mesh || unit, 0xff0000, 0.1);
 
             // Explosion (smaller voxels)
-            this.game.vfx.createExplosion(this.position, this.color, 0.25);
+            if (isMinion && PERF.minionVfxLite) {
+                this.game.vfx.createExplosion(this.position, this.color, 0.18, { lite: true });
+            } else {
+                this.game.vfx.createExplosion(this.position, this.color, 0.25);
+            }
 
             // Ground Impact for Tower shots
             const isSourceStructure = this.source && (this.source.constructor.name === 'Tower' || this.source.constructor.name === 'Nexus');
@@ -181,6 +230,16 @@ export class Projectile {
             if (isTargetChamp && isSourceChamp) {
                 this.game.drawMinionAggroOnChampion(this.source, unit.team);
             }
+        }
+
+        // Optional ability-specific hook
+        if (typeof this.onHitEffect === 'function') {
+            try { this.onHitEffect(unit, this.game); } catch {}
+        }
+
+        // Champion passive on-hit (e.g., cleave near minions)
+        if (this.source && typeof this.source.onBasicHit === 'function') {
+            try { this.source.onBasicHit(unit, dealt, this); } catch { }
         }
 
         // Rewards
@@ -217,9 +276,19 @@ export class Projectile {
     }
 
     destroy() {
+        if (!this.active) return;
         this.active = false;
-        this.scene.remove(this.mesh);
-        this.mesh.geometry.dispose();
-        this.mesh.material.dispose();
+        try { this.scene.remove(this.mesh); } catch {}
+        const disposeMesh = (m) => {
+            if (!m) return;
+            try { m.geometry && m.geometry.dispose && m.geometry.dispose(); } catch {}
+            try { m.material && m.material.dispose && m.material.dispose(); } catch {}
+        };
+        if (this.mesh && this.mesh.isMesh) {
+            disposeMesh(this.mesh);
+        } else if (this.mesh && this.mesh.traverse) {
+            try { this.mesh.traverse((child) => { if (child.isMesh) disposeMesh(child); }); } catch {}
+        }
+        this.mesh = null;
     }
 }

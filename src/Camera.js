@@ -29,7 +29,8 @@ export class Camera {
             1000
         );
 
-        this.smoothSpeed = 0.1;
+        // Time-constant smoothing (seconds^-1)
+        this.smoothLambda = 6.0; // higher = snappier, frame-rate independent
 
         // Event Listener for Zoom
         window.addEventListener('wheel', (e) => this.onScroll(e));
@@ -124,8 +125,9 @@ export class Camera {
         // I need to update Game.js to pass delta to camera.update(delta).
         // For now, I'll assume delta is passed or use a fixed value if not.
         // Actually, let's change the signature to update(delta).
-        const delta = typeof force === 'number' ? force : 0.016;
+        const delta = typeof force === 'number' ? Math.min(0.05, Math.max(0.001, force)) : 0.016;
         const isForce = typeof force === 'boolean' ? force : false;
+        const damp = (lambda, dt) => 1 - Math.exp(-lambda * dt);
 
         if (this.mode === 'fps') {
             if (this.targetMesh) {
@@ -157,7 +159,8 @@ export class Camera {
             // So pulseZoom(0.2) should probably make it 0.8 (closer).
             // Let's say pulseZoom(0.2) means zoom * (1.0 - 0.2).
 
-            this.currentZoom += (targetZ - this.currentZoom) * 0.1;
+            // Zoom smoothing (delta-based)
+            this.currentZoom += (targetZ - this.currentZoom) * damp(8.0, delta);
 
             // Calculate offset based on zoom
             this.offset.copy(this.baseOffset).multiplyScalar(this.currentZoom);
@@ -168,7 +171,7 @@ export class Camera {
             if (isForce) {
                 this.instance.position.copy(desiredPos);
             } else {
-                this.instance.position.lerp(desiredPos, this.smoothSpeed);
+                this.instance.position.lerp(desiredPos, damp(this.smoothLambda, delta));
             }
 
             this.instance.lookAt(targetPos);

@@ -77,15 +77,17 @@ export class Game {
             shadowNear: 20,
             shadowFar: 400,
             // DOF (cheap & subtle)
-            enableDOF: true,
+            enableDOF: false,
             dofFocus: 118,
             dofAperture: 0.00001,
             dofMaxBlur: 0.0065,
             // SSAO
-            enableSSAO: true,
+            enableSSAO: false,
             ssaoRadius: 4,
             ssaoMinDistance: 0.014,
             ssaoMaxDistance: 0.36,
+            // Optional: disable anamorphic flares in gameplay for stability
+            disableAnamorphic: true,
             disableProjectileLights: true,
             disableTrafficSpotlights: true,
             disableTrafficPointLights: true,
@@ -99,7 +101,14 @@ export class Game {
             bloomMixStrength: 0.65,
             bloomThreshold: 0.415,
             trailModulo: 1,
-            maxParticles: 2000
+            maxParticles: 2000,
+            // VFX throttles
+            minionVfxLite: true,
+            minionDamageNumbers: false,
+            // Champion passive cleave on minion hits
+            cleaveEnabled: true,
+            cleaveRadius: 3.5,
+            cleavePct: 0.35
         };
 
         this.onGameOver = options.onGameOver; // Callback for external handling
@@ -539,7 +548,7 @@ export class Game {
     }
 
     update() {
-        const delta = this.clock.getDelta();
+        const delta = Math.min(0.05, Math.max(0.001, this.clock.getDelta()));
         this.updateLogic(delta);
         this.render();
     }
@@ -838,7 +847,7 @@ export class Game {
             }
         }
         if (this._anamorphicPass) {
-            this._anamorphicPass.enabled = !PERF.disablePost;
+            this._anamorphicPass.enabled = !PERF.disablePost && !PERF.disableAnamorphic;
         }
         // Tone mapping: when post is on, renderer should not re-tone-map
         this.renderer.toneMapping = PERF.disablePost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;

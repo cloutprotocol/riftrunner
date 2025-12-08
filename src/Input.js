@@ -11,15 +11,24 @@ export class Input {
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
 
+        this.attackLock = false; // hold Space to lock movement and shoot where clicking
+
         window.addEventListener('pointerdown', (e) => this.onPointerDown(e));
         window.addEventListener('pointermove', (e) => this.onPointerMove(e));
         window.addEventListener('keydown', (e) => this.onKeyDown(e));
+        window.addEventListener('keyup', (e) => this.onKeyUp(e));
         // Separate map click (right-click) from enemy click (left-click)
         window.addEventListener('contextmenu', (e) => this.onContextMenu(e));
     }
 
     onKeyDown(event) {
         const key = event.key.toLowerCase();
+        if (event.code === 'Space' || key === ' ') {
+            this.attackLock = true;
+            if (this.champion && typeof this.champion.setMovementLocked === 'function') this.champion.setMovementLocked(true);
+            event.preventDefault();
+            return;
+        }
         if (key === 'm' && this.game && this.game.waveManager) {
             // Debug: force wave spawn
             this.game.waveManager.spawnWave(this.game.gameTime);
@@ -44,6 +53,15 @@ export class Input {
         }
     }
 
+    onKeyUp(event) {
+        const key = event.key.toLowerCase();
+        if (event.code === 'Space' || key === ' ') {
+            this.attackLock = false;
+            if (this.champion && typeof this.champion.setMovementLocked === 'function') this.champion.setMovementLocked(false);
+            event.preventDefault();
+        }
+    }
+
     onPointerDown(event) {
         // Ignore clicks on explicitly interactive GUI (minimap, shop, abilities)
         if (event.target && event.target.closest("[data-interactive='true']")) {
@@ -58,6 +76,32 @@ export class Input {
 
         // Left-click: attack enemy unit if clicked; otherwise treat as map move
         if (event.button === 0) {
+            // Attack-lock: shoot where clicked without moving
+            if (this.attackLock) {
+                const unitHits = this.raycaster.intersectObjects(this.game.hoverObjects, true);
+                if (unitHits.length > 0) {
+                    let obj = unitHits[0].object;
+                    let unit = null;
+                    while (obj) {
+                        unit = this.game.hoverUnits.get(obj.uuid);
+                        if (unit) break;
+                        obj = obj.parent;
+                    }
+                    if (unit && unit.team && unit.team !== this.champion.team && unit.stats && !unit.stats.dead) {
+                        if (typeof this.champion.fireBasicProjectile === 'function') {
+                            this.champion.fireBasicProjectile(unit);
+                            return;
+                        }
+                    }
+                }
+                // Otherwise shoot at ground point
+                const groundHits = this.raycaster.intersectObject(this.map.ground);
+                if (groundHits.length > 0) {
+                    const point = groundHits[0].point;
+                    if (typeof this.champion.fireAtPoint === 'function') this.champion.fireAtPoint(point);
+                }
+                return;
+            }
             const unitHits = this.raycaster.intersectObjects(this.game.hoverObjects, true);
             if (unitHits.length > 0) {
                 let obj = unitHits[0].object;
@@ -90,6 +134,7 @@ export class Input {
     onContextMenu(event) {
         // Right-click: move command to ground
         event.preventDefault();
+        if (this.attackLock) return; // ignore move while attack-locked
         if (event.target && event.target.closest("[data-interactive='true']")) return;
         this.mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
         this.mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;

@@ -162,42 +162,128 @@ class Ability {
     }
 }
 
-// Q: Projectile
+// Q: Plasma Ball — Slow, long, pierces, applies burn DoT
 class QAbility extends Ability {
     constructor(champion, scene) {
         super(champion, scene, {
             id: 'q', name: 'Q', maxRank: 5, currentRank: 1, unlockedLevel: 1,
             manaCost: [50, 55, 60, 65, 70],
-            cooldown: [7, 6.5, 6, 5.5, 5],
-            baseDamage: [70, 110, 150, 190, 230],
-            adRatio: 0.0, apRatio: 0.5, damageType: 'magic',
-            range: 25, projectileSpeed: 40, color: 0x00ffff, isSkillshot: true
+            cooldown: [8, 7.5, 7, 6.5, 6],
+            baseDamage: [60, 90, 120, 150, 180],
+            adRatio: 0.0, apRatio: 0.6, damageType: 'magic',
+            range: 38, projectileSpeed: 12, color: 0x66e0ff, isSkillshot: true
         });
         this.recoilTime = 0;
+        this.burnDps = [20, 28, 36, 44, 52];
+        this.burnDuration = [2.5, 2.7, 2.9, 3.1, 3.3];
     }
 
     onActivate(mousePos) {
         const origin = this.champion.mesh.position.clone();
-        let direction;
-        if (mousePos) {
-            direction = new THREE.Vector3().subVectors(mousePos, origin);
-            direction.y = 0;
-        } else {
-            direction = new THREE.Vector3(0, 0, 1).applyQuaternion(this.champion.mesh.quaternion);
+        const game = this.champion.game;
+        const idx = this.rankIndex();
+        const burnDps = this.burnDps[idx] || 20;
+        const burnDur = this.burnDuration[idx] || 2.5;
+        const baseDmg = this.computeDamage();
+
+        // Pick up to 3 nearest enemies to mouse or forward
+        const enemies = [];
+        const myTeam = this.champion.team;
+        if (game) {
+            enemies.push(...game.minions.filter(m => m.team !== myTeam && m.active && !m.stats.dead));
+            enemies.push(...game.map.towers.filter(t => t.team !== myTeam && !t.stats.dead));
+            enemies.push(...game.map.nexuses.filter(n => n.team !== myTeam && !n.stats.dead));
+            if (game.champion && game.champion.team !== myTeam && !game.champion.stats.dead) enemies.push(game.champion);
         }
-        direction.normalize();
+        const aimPoint = mousePos ? mousePos.clone() : origin.clone().add(new THREE.Vector3(0,0,1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(10));
+        const getPos = (u) => (u.group?.position) || (u.mesh?.position) || u.position || origin;
+        enemies.sort((a,b) => getPos(a).distanceToSquared(aimPoint) - getPos(b).distanceToSquared(aimPoint));
+        const targets = enemies.slice(0, 3);
+        if (targets.length === 0) return;
 
-        // Hitscan Q
-        const dmg = this.computeDamage();
-        this.performHitscan(origin, direction, this.range, dmg, this.damageType, this.color, 1.0);
-
-        // Trigger Recoil Animation
-        this.recoilTime = 0.2; // 200ms recoil
-
-        // Camera Kick
-        if (this.champion.game.camera) {
-            this.champion.game.camera.shake(0.1, 0.1);
+        // Build a 1..3 target selection for distribution; allow zero (forward fire)
+        const targetPool = targets.length ? targets.slice(0, 3) : [null];
+        // Launch 6 missiles with slight stagger and radial offsets
+        const missileCount = 6;
+        const launchIntervalMs = 70;
+        for (let i = 0; i < missileCount; i++) {
+            const t = targetPool[i % targetPool.length] || null;
+            const delay = i * launchIntervalMs;
+            setTimeout(() => {
+                const basePos = this.champion.mesh.position.clone();
+                // Small radial spread around champion
+                const theta = (i / missileCount) * Math.PI * 2 + (Math.random() * 0.3);
+                const r = 0.6 + Math.random() * 0.4;
+                const spawn = basePos.clone().add(new THREE.Vector3(Math.cos(theta) * r, 0, Math.sin(theta) * r));
+                const dir = new THREE.Vector3(0, 0, 1); // unused while unarmed
+                const proj = new Projectile(this.scene, spawn, dir, this.range, 22, this.color, t);
+                proj.damage = baseDmg;
+                proj.damageType = this.damageType;
+                proj.source = this.champion;
+                proj.radius = 0.9;
+                proj.pierceCount = 1;
+                proj.destroyOnHit = true;
+                proj.hitOnce = false;
+                // Launch up, then arm and dive fast
+                proj.armed = false;
+                proj.speed = 22;
+                proj.armedSpeed = 38;
+                // Higher initial arc for nearer enemies
+                const g = 30;
+                proj.gravity = g;
+                let targetPos = t ? getPos(t).clone() : spawn.clone().add(new THREE.Vector3(0,0,1).applyQuaternion(this.champion.mesh.quaternion).multiplyScalar(8));
+                const dist2d = new THREE.Vector3(targetPos.x - spawn.x, 0, targetPos.z - spawn.z).length();
+                const nearFactor = Math.max(0, Math.min(1, 1.0 - dist2d / this.range)); // closer -> 1
+                const baseH = 16.0, extraH = 12.0; // tune
+                const H = baseH + extraH * nearFactor + Math.random() * 2.0;
+                const vY = Math.sqrt(2.0 * g * H);
+                proj.velocityY = vY;
+                proj.armDelay = (vY / g) + 0.05 * Math.random(); // arm near apex
+                proj.homingStrength = 0.95;
+                proj.trailType = 'missile';
+                // Missile mesh (body+head)
+                try {
+                    const body = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 8);
+                    const head = new THREE.ConeGeometry(0.2, 0.35, 8);
+                    const matB = new THREE.MeshStandardMaterial({ color: 0xaaccff, metalness: 0.9, roughness: 0.25, emissive: 0x224466, emissiveIntensity: 0.9 });
+                    const matH = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.95, roughness: 0.18, emissive: 0x99ddff, emissiveIntensity: 1.2 });
+                    const group = new THREE.Group();
+                    const mBody = new THREE.Mesh(body, matB); mBody.position.y = 0.45; group.add(mBody);
+                    const mHead = new THREE.Mesh(head, matH); mHead.position.y = 0.9; group.add(mHead);
+                    group.layers.enable(1);
+                    // Swap mesh
+                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch {}
+                    proj.mesh = group; proj.scene.add(group);
+                } catch {}
+                // Impact effects
+                proj.onHitEffect = (unit, g) => {
+                    const hitPos = proj.position.clone();
+                    const aoeR = 3.0;
+                    const aoeR2 = aoeR * aoeR;
+                    const splash = baseDmg * 0.55;
+                    const pool = [];
+                    pool.push(...g.minions.filter(m => m.team !== myTeam && m.active && !m.stats.dead));
+                    pool.push(...g.map.towers.filter(x => x.team !== myTeam && !x.stats.dead));
+                    pool.push(...g.map.nexuses.filter(x => x.team !== myTeam && !x.stats.dead));
+                    for (const e of pool) {
+                        const p = getPos(e);
+                        if (!p) continue;
+                        if (p.distanceToSquared(hitPos) <= aoeR2) {
+                            if (e.takeDamage) e.takeDamage(splash, 'magic', this.champion);
+                            const name = e?.constructor?.name || '';
+                            if (name === 'Minion' && typeof e.applyBurn === 'function') e.applyBurn(burnDps, burnDur);
+                        }
+                    }
+                    g.vfx?.createGroundImpact(hitPos, this.color, 2.6);
+                    g.camera?.shake(0.13, 0.12);
+                };
+                game.addProjectile(proj);
+            }, delay);
         }
+
+        // Recoil and small kick
+        this.recoilTime = 0.2;
+        if (game?.camera) game.camera.shake(0.12, 0.12);
     }
 
     onUpdate(delta) {
@@ -227,7 +313,7 @@ class WAbility extends Ability {
             manaCost: [60, 65, 70, 75, 80],
             cooldown: [12, 11, 10, 9, 8],
             baseDamage: [60, 90, 120, 150, 180],
-            apRatio: 0.6, damageType: 'magic', range: 15, radius: 4, color: 0xff00ff
+            apRatio: 0.6, damageType: 'magic', range: 15, radius: 5.5, color: 0x66e0ff
         });
         this.activeTime = 0;
         this.duration = 2.5; // seconds active
@@ -236,11 +322,56 @@ class WAbility extends Ability {
         this.slowMult = 0.6; // 40% slow
         this.slowDuration = 0.5; // slow lasts per tick
         this.center = new THREE.Vector3();
-
-        // Visual Ring (double ring for thicker effect)
-        const geo = new THREE.RingGeometry(this.radius - 0.6, this.radius, 48);
-        const mat = new THREE.MeshBasicMaterial({ color: this.color, side: THREE.DoubleSide, transparent: true, opacity: 0.0 });
-        this.ringMesh = new THREE.Mesh(geo, mat);
+        this._pulseTimer = 0;
+        // Ensure slow, consistent DPS to minions regardless of frame/tick variance
+        this.minionDps = [18, 24, 30, 36, 42];
+        // Caustic Ring (shader) — an additive shimmering light patch projected on ground
+        const plane = new THREE.PlaneGeometry(2, 2, 1, 1); // scale to radius at runtime
+        this._wUniforms = {
+            uTime: { value: 0 },
+            uColor: { value: new THREE.Color(this.color) },
+            uInner: { value: 0.65 }, // inner radius (normalized 0..1)
+            uOuter: { value: 1.0 },  // outer radius (normalized 0..1)
+            uIntensity: { value: 1.4 },
+            uOpacity: { value: 1.0 },
+        };
+        const frag = `
+            uniform vec3 uColor; uniform float uTime; uniform float uInner; uniform float uOuter; uniform float uIntensity; uniform float uOpacity;
+            varying vec2 vUv;
+            float ringMask(vec2 p, float inner, float outer){ float r = length(p); float o = smoothstep(outer, outer-0.06, r); float i = 1.0 - smoothstep(inner, inner+0.06, r); return clamp(o*i, 0.0, 1.0); }
+            float caustics(vec2 p, float t){
+                // simple multi-wave interference pattern
+                float a = sin(p.x*14.0 + t*3.6);
+                float b = sin(p.y*16.0 - t*3.9);
+                float c = sin((p.x+p.y)*10.0 + t*2.5);
+                float d = sin((p.x*1.7 - p.y*1.3)*9.0 - t*4.1);
+                float v = a*a*0.35 + b*b*0.35 + max(0.0,c)*0.2 + max(0.0,d)*0.1;
+                return pow(v, 1.6);
+            }
+            void main(){
+                // map uv to [-1,1] local plane space
+                vec2 p = (vUv*2.0 - 1.0);
+                // scale caustics domain so pattern density is stable across radii
+                vec2 q = p * 6.0;
+                float ring = ringMask(p, uInner, uOuter);
+                float c = caustics(q, uTime);
+                float i = ring * c * uIntensity;
+                vec3 col = uColor * i;
+                gl_FragColor = vec4(col, i * uOpacity);
+            }
+        `;
+        const vert = `
+            varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+        `;
+        const shaderMat = new THREE.ShaderMaterial({
+            uniforms: this._wUniforms,
+            vertexShader: vert,
+            fragmentShader: frag,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            depthWrite: false
+        });
+        this.ringMesh = new THREE.Mesh(plane, shaderMat);
         this.ringMesh.rotation.x = -Math.PI / 2;
         this.ringMesh.visible = false;
         this.scene.add(this.ringMesh);
@@ -249,11 +380,18 @@ class WAbility extends Ability {
     onActivate(mousePos) {
         this.activeTime = this.duration;
         this._tickTimer = 0;
-        this.center.copy(mousePos || this.champion.mesh.position.clone());
+        // Always centered on champion and follows them during duration
+        this.center.copy(this.champion.mesh.position.clone());
         this.ringMesh.visible = true;
-        this.ringMesh.material.opacity = 0.85;
-        this.ringMesh.position.copy(this.center);
-        this.ringMesh.scale.set(1.0, 1.0, 1.0);
+        const yGround = 0.13; // just above lanes/ground to avoid z-fighting
+        this.ringMesh.position.set(this.center.x, yGround, this.center.z);
+        // Scale plane to match radius
+        const s = this.radius;
+        this.ringMesh.scale.set(s, s, s);
+        // Set normalized inner/outer bounds; thinner band for rim highlight
+        const inner = Math.max(0.0, (this.radius - 0.9) / this.radius);
+        this._wUniforms.uInner.value = inner;
+        this._wUniforms.uOuter.value = 1.0;
 
         // Initial shake
         if (this.champion.game.camera) {
@@ -267,10 +405,14 @@ class WAbility extends Ability {
 
         // Pulsing ring animation
         const t = this.duration - this.activeTime;
-        const pulse = 1.0 + 0.05 * Math.sin(t * 8.0);
-        this.ringMesh.scale.set(pulse, pulse, pulse);
-        this.ringMesh.material.opacity = 0.55 + 0.3 * Math.sin(t * 6.0);
-        this.ringMesh.position.copy(this.center);
+        // Animate caustics
+        this._wUniforms.uTime.value += delta * 1.5;
+        // Subtle breathing on intensity
+        this._wUniforms.uIntensity.value = 1.2 + 0.35 * Math.sin(t * 5.0);
+        // Follow champion
+        this.center.copy(this.champion.mesh.position);
+        const yG = 0.13;
+        this.ringMesh.position.set(this.center.x, yG, this.center.z);
 
         // Damage over time ticks
         this._tickTimer += delta;
@@ -278,10 +420,13 @@ class WAbility extends Ability {
         if (!game) return;
         const totalDamage = this.computeDamage();
         const dps = totalDamage / this.duration;
+        const idx = this.rankIndex();
+        const minionDps = this.minionDps[idx] || 18;
         const radiusSq = this.radius * this.radius;
         while (this._tickTimer >= this.tickInterval) {
             this._tickTimer -= this.tickInterval;
-            const dmg = dps * this.tickInterval;
+            const dmg = dps * this.tickInterval; // structures/others
+            const dmgMinion = minionDps * this.tickInterval; // consistent minion damage
             const enemies = [
                 ...game.minions.filter(m => m.team !== this.champion.team),
                 ...game.map.towers.filter(t => t.team !== this.champion.team)
@@ -290,22 +435,26 @@ class WAbility extends Ability {
                 const pos = e.mesh?.position || e.group?.position || e.position;
                 if (!pos) continue;
                 if (pos.distanceToSquared(this.center) <= radiusSq) {
-                    if (e.takeDamage) e.takeDamage(dmg, 'magic');
+                    if (e.takeDamage) {
+                        if (e.constructor?.name === 'Minion') e.takeDamage(dmgMinion, 'magic');
+                        else e.takeDamage(dmg, 'magic');
+                    }
                     // Apply slow to units that can move
                     if (e.constructor?.name === 'Minion') {
                         e.slowMult = Math.min(e.slowMult ?? 1.0, this.slowMult);
                         e.slowTimer = Math.max(e.slowTimer ?? 0, this.slowDuration);
+                        // Apply a mild burn while standing in ring
+                        if (typeof e.applyBurn === 'function') e.applyBurn(10, 0.5);
                     }
                 }
             }
+            // Optional: could add a faint secondary ring pulse — removed glyph look per request
         }
 
         if (this.activeTime <= 0) {
             this.ringMesh.visible = false;
             // End explosion VFX
-            if (game.vfx) {
-                game.vfx.createExplosion(this.center, this.color);
-            }
+            if (game.vfx) game.vfx.createExplosion(this.center, this.color);
         }
     }
 }

@@ -34,7 +34,8 @@ if (isDemo) {
     window.game = game;
     // Apply the new default cinematic style to root gameplay
     if (game && game.debug && typeof game.debug.applyPreset === 'function') {
-        game.debug.applyPreset('cinematic');
+        // Apply balanced gameplay defaults (lighter than Cinematic 1)
+        game.debug.applyPreset('balanced');
     }
     game.start();
 }
