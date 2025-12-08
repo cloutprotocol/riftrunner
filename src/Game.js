@@ -48,6 +48,7 @@ export class Game {
         }
 
         this.onGameOver = options.onGameOver; // Callback for external handling
+        this.isDemo = options.isDemo || false;
 
         // Attack cursor overlay (follows mouse on attackable hover)
         this.attackCursorEl = document.createElement('div');

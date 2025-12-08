@@ -55,6 +55,7 @@ export class DemoMode {
         // Create new Game in demo mode, passing our renderer
         this.currentGame = new Game({
             renderer: this.renderer,
+            isDemo: true,
             onGameOver: (winner) => {
                 console.log(`Demo Mode: Game Over (${winner} wins). Restarting in 10s...`);
                 setTimeout(() => {

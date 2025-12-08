@@ -8,7 +8,9 @@ export class WaveManager {
         this.game = game;
         this.waveIndex = 0; // increments after each wave spawn
         this.dev = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) || false;
-        this.nextWaveTime = this.dev ? 2 : Balance.minions.firstWaveTime;
+        const fastStart = this.dev || this.game.isDemo;
+        this.nextWaveTime = fastStart ? 2 : Balance.minions.firstWaveTime;
+        console.log(`WaveManager: First wave at ${this.nextWaveTime}s (Dev: ${this.dev}, Demo: ${this.game.isDemo})`);
 
         this.createPathVisuals();
     }
