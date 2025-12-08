@@ -10,6 +10,7 @@ export class Tower {
         this.position = position;
         this.team = team; // 'blue' or 'red'
         this.role = opts.role || 'lane'; // 'lane' | 'nexus'
+        this.isTower = true;
         this.color = team === 'blue' ? 0x0000ff : 0xff0000;
 
         // Stats (scaled by game time later in update; initialize at t=0)
@@ -254,9 +255,9 @@ export class Tower {
                     const mBody = new THREE.Mesh(body, matB); mBody.position.y = 0.4; group.add(mBody);
                     const mHead = new THREE.Mesh(head, matH); mHead.position.y = 0.8; group.add(mHead);
                     group.layers.enable(1);
-                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch {}
+                    try { proj.scene.remove(proj.mesh); proj.mesh.geometry?.dispose?.(); proj.mesh.material?.dispose?.(); } catch { }
                     proj.mesh = group; proj.scene.add(group);
-                } catch {}
+                } catch { }
                 // Light splash on hit (no burn to keep perf sane for towers)
                 proj.onHitEffect = (unit, gme) => {
                     const hitPos = proj.position.clone();

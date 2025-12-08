@@ -9,6 +9,8 @@ export class Champion {
     constructor(scene, game) {
         this.scene = scene;
         this.game = game; // Store game reference
+        this.team = 'blue';
+        this.isChampion = true;
         this.level = 1;
         this.currentXp = 0;
         this.abilityPoints = 0;
@@ -432,7 +434,7 @@ export class Champion {
             const d = m.group.position.distanceTo(center);
             if (d <= radius) {
                 // Apply reduced damage
-                try { m.takeDamage((this.stats.attackDamage || 10) * pct, 'physical'); any = true; } catch {}
+                try { m.takeDamage((this.stats.attackDamage || 10) * pct, 'physical'); any = true; } catch { }
             }
         }
         // Cheap ring VFX once when cleave applied

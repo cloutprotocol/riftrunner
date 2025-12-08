@@ -9,6 +9,7 @@ export class Nexus {
         this.position = position;
         this.team = team;
         this.game = game;
+        this.isNexus = true;
 
         // Stats
         this.stats = createStats(5000, 0, 0, 0, 0, 0); // 5000 HP, No attack

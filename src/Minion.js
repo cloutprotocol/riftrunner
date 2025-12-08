@@ -55,6 +55,8 @@ export class Minion {
         this.team = team;
         this.path = path;
         this.type = type;
+        this.type = type;
+        this.isMinion = true;
         this.stats = stats || createStats(300, 10, 5, 1.0, 0, 8);
 
         // Start at path[0], but target path[1] immediately
@@ -345,11 +347,10 @@ export class Minion {
     }
 
     getTargetRadius(target) {
-        const ctor = target.constructor?.name;
-        if (ctor === 'Tower') return 4.5; // Base radius + plates
-        if (ctor === 'Nexus') return 6.0; // Ring radius
-        if (ctor === 'Minion') return 1.0;
-        if (ctor === 'Champion') return 1.0;
+        if (target.isTower) return 4.5; // Base radius + plates
+        if (target.isNexus) return 6.0; // Ring radius
+        if (target.isMinion) return 1.0;
+        if (target.isChampion) return 1.0;
         return 0;
     }
 
@@ -370,7 +371,7 @@ export class Minion {
         let closest = null;
         let minDist = Infinity;
         for (const enemy of enemies) {
-            if (enemy.constructor?.name !== 'Minion') continue;
+            if (!enemy.isMinion) continue;
             if (enemy.stats.dead) continue;
             const d = here.distanceTo(this.getTargetPosition(enemy));
             if (d < this.aggroRange && d < minDist) {
@@ -385,8 +386,7 @@ export class Minion {
         let closestStructure = null;
         if (this.spawnGrace <= 0) {
             for (const enemy of enemies) {
-                const ctor = enemy.constructor?.name;
-                if (ctor !== 'Tower' && ctor !== 'Nexus') continue;
+                if (!enemy.isTower && !enemy.isNexus) continue;
                 if (enemy.stats?.dead) continue;
                 const d = here.distanceTo(this.getTargetPosition(enemy));
                 if (d < this.aggroRange * 1.5 && d < minDist) {
