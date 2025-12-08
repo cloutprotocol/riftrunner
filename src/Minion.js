@@ -114,6 +114,9 @@ export class Minion {
         // Burn DoT
         this.burnTimer = 0.0;
         this.burnDps = 0.0;
+
+        // Desired lateral lane offset (assigned by WaveManager for formation)
+        this.lateralOffset = this.lateralOffset || 0;
     }
 
     update(delta, enemies, game) {
@@ -163,36 +166,46 @@ export class Minion {
 
         // If we have a target and are in range (or close enough to chase effectively off-path)
         // Fix: Use aggroRange as the chase limit so we don't ignore acquired targets
+        // If we have a target and are in range
         if (this.target && distToTarget <= this.aggroRange + targetRadius) {
             if (distToTarget <= engageRange && this.spawnGrace <= 0) {
+                // IN COMBAT: Stop moving and attack
+                // Rotate to face target
+                const lookTarget = new THREE.Vector3(targetPos.x, this.group.position.y, targetPos.z);
+                this.group.lookAt(lookTarget);
+
                 if (this.attackCooldown <= 0) {
-                    // Add small random delay to first attack to prevent synchronized alpha strikes
                     if (!this._hasAttacked) {
                         this.attackCooldown = Math.random() * 0.3;
                         this._hasAttacked = true;
                     } else {
                         this.attack(this.target, game);
-                        // Add slight variance to attack speed (±5%) to prevent permanent sync
                         const variance = 0.95 + Math.random() * 0.1;
                         this.attackCooldown = (1 / this.stats.attackSpeed) * variance;
                     }
                 }
+
+                // Apply separation even while standing still to prevent clipping, but very gently
+                this.applySeparation(delta, game, 0.25);
+
             } else {
+                // CHASE: Move towards target
                 this.moveTowards(targetPos, delta, game);
             }
         } else {
-            // ... (rest of movement logic)
+            // LANE MOVEMENT
             if (this.currentPathIndex < this.path.length) {
                 const waypoint = this.path[this.currentPathIndex];
-                // ...
                 const dx = this.group.position.x - waypoint.x;
                 const dz = this.group.position.z - waypoint.z;
                 const distSq = dx * dx + dz * dz;
 
-                if (distSq < 9.0) {
-                    this.currentPathIndex++;
-                } else {
-                    this.moveTowards(waypoint, delta, game);
+            if (distSq < 9.0) {
+                this.currentPathIndex++;
+            } else {
+                    // Apply lateral formation offset relative to lane direction
+                    const target = this.getLateralTarget(waypoint);
+                    this.moveTowards(target, delta, game);
                 }
             } else if (this.target) {
                 this.moveTowards(targetPos, delta, game);
@@ -202,32 +215,26 @@ export class Minion {
 
     // ...
 
-    moveTowards(targetPos, delta, game) {
-        const currentPos = this.group.position.clone();
-
-        // 1. Seek Target
-        const direction = new THREE.Vector3().subVectors(targetPos, currentPos);
-        direction.y = 0;
-        direction.normalize();
-
-        // 2. Separation (Avoid crowding)
+    applySeparation(delta, game, strength = 1.0) {
+        const currentPos = this.group.position;
         const separation = new THREE.Vector3();
         let wsum = 0;
+
         if (game && game.minions) {
             for (const other of game.minions) {
                 if (other === this || !other.active || other.stats.dead) continue;
-                // Quick distance check before full math
                 const dx = currentPos.x - other.group.position.x;
                 const dz = currentPos.z - other.group.position.z;
                 const distSq = dx * dx + dz * dz;
 
-                // Radius must be smaller than attack range (2.0) to allow engagement
-                if (distSq < 3.24) { // 1.8 radius squared
+                // Separation radius (1.5 = tight huddle)
+                if (distSq < 2.25) {
                     const dist = Math.sqrt(distSq);
                     const push = new THREE.Vector3(dx, 0, dz);
-                    // Push lightly against enemies to allow "clinch", harder against allies to spread out
-                    const weight = other.team === this.team ? 1.0 : 0.5;
-                    push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.15, dist));
+                    // Push harder against allies to maintain formation spacing
+                    // Push gently against enemies to allow "front line" clash
+                    const weight = other.team === this.team ? 0.6 : 0.3;
+                    push.normalize().multiplyScalar(weight).divideScalar(Math.max(0.1, dist));
                     separation.add(push);
                     wsum += weight;
                 }
@@ -236,8 +243,25 @@ export class Minion {
 
         if (wsum > 0) {
             separation.divideScalar(wsum);
-            direction.addScaledVector(separation, 1.2).normalize(); // Reduced force
+            // Apply push directly to position (sliding)
+            const pushStrength = 1.6 * strength * delta;
+            const nextPos = currentPos.clone().addScaledVector(separation, pushStrength);
+
+            // Check collision before applying separation slide
+            if (!this.checkCollision(nextPos, game)) {
+                this.group.position.copy(nextPos);
+                this.updateCollider();
+            }
         }
+    }
+
+    moveTowards(targetPos, delta, game) {
+        const currentPos = this.group.position.clone();
+
+        // 1. Seek Target
+        const direction = new THREE.Vector3().subVectors(targetPos, currentPos);
+        direction.y = 0;
+        direction.normalize();
 
         const moveDist = this.stats.moveSpeed * (this.slowMult ?? 1.0) * delta;
         const nextPos = currentPos.clone();
@@ -259,9 +283,12 @@ export class Minion {
         this.group.position.copy(nextPos);
         this.updateCollider();
 
-        // Face target (pure seek direction for lookAt looks better)
+        // Face target
         const lookTarget = new THREE.Vector3(targetPos.x, this.group.position.y, targetPos.z);
         this.group.lookAt(lookTarget);
+
+        // Apply separation while moving
+        this.applySeparation(delta, game, 0.8);
     }
 
     updateCollider() {
@@ -296,24 +323,36 @@ export class Minion {
             }
         }
 
-        // 5. Check Other Minions (Enemy only)
+        // 5. Check Other Minions (both teams) for unit collision
         // Optimization: Distance check first
         for (const minion of game.minions) {
             if (minion === this || !minion.active || minion.stats.dead) continue;
-            if (minion.team === this.team) continue;
-
-            // Quick dist check
             const dx = nextPos.x - minion.group.position.x;
             const dz = nextPos.z - minion.group.position.z;
             if (dx * dx + dz * dz > 4.0) continue; // 2.0 radius squared
-
-            if (box.intersectsBox(minion.collider)) {
-                // Allow pass-through against enemy minions; separation handles spacing
-                continue;
-            }
+            if (box.intersectsBox(minion.collider)) return true;
         }
 
         return false;
+    }
+
+    // Compute a lane-relative target point applying lateral offset for formation
+    getLateralTarget(waypoint) {
+        const idx = Math.max(1, Math.min(this.currentPathIndex, this.path.length - 1));
+        const prev = this.path[idx - 1] || this.path[0];
+        const next = this.path[idx] || waypoint;
+        const dir = new THREE.Vector3().subVectors(next, prev);
+        dir.y = 0; // XZ only
+        if (dir.lengthSq() < 1e-6) return waypoint.clone();
+        dir.normalize();
+        // Perpendicular to lane direction in XZ plane
+        const normal = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
+        const lateral = (this.lateralOffset || 0);
+        return new THREE.Vector3(
+            waypoint.x + normal.x * lateral,
+            waypoint.y,
+            waypoint.z + normal.z * lateral
+        );
     }
 
     getTargetPosition(target) {
@@ -332,54 +371,61 @@ export class Minion {
 
     findTarget(enemies, game) {
         const here = this.group.position;
+        const myTeam = this.team;
 
-        // 1) Forced champion aggro if active and in range
+        // 1) Forced champion aggro (highest priority)
         if (this.aggroTarget && !this.aggroTarget.stats?.dead) {
             const dist = here.distanceTo(this.getTargetPosition(this.aggroTarget));
-            if (dist <= this.aggroRange + 5) { // small grace
+            if (dist <= this.aggroRange + 5) {
                 return this.aggroTarget;
             } else {
                 this.aggroTarget = null;
             }
         }
 
-        // 2) Default target: nearest enemy minion in aggro range
-        let closest = null;
-        let minDist = Infinity;
-        for (const enemy of enemies) {
-            if (!enemy.isMinion) continue;
-            if (enemy.stats.dead) continue;
-            const d = here.distanceTo(this.getTargetPosition(enemy));
-            if (d < this.aggroRange && d < minDist) {
-                minDist = d;
-                closest = enemy;
-            }
-        }
-        if (closest) return closest;
+        // 2) Standard Priority: Enemy Minions -> Enemy Structures -> Enemy Champions
+        // We iterate through the provided 'enemies' list which is already filtered by Game.js to only include opposing units.
 
-        // 3) Otherwise, enemy structures (towers, nexus) — but never during spawn grace, and only when no enemy minions nearby
-        minDist = Infinity;
+        let closestMinion = null;
+        let minMinionDist = Infinity;
+
         let closestStructure = null;
-        if (this.spawnGrace <= 0) {
-            for (const enemy of enemies) {
-                if (!enemy.isTower && !enemy.isNexus) continue;
-                if (enemy.stats?.dead) continue;
-                const d = here.distanceTo(this.getTargetPosition(enemy));
-                if (d < this.aggroRange * 1.5 && d < minDist) {
-                    minDist = d;
+        let minStructureDist = Infinity;
+
+        let closestChampion = null;
+        let minChampionDist = Infinity;
+
+        for (const enemy of enemies) {
+            if (enemy.team === myTeam) continue; // Safety check, though list should be clean
+            if (enemy.stats?.dead) continue;
+
+            const d = here.distanceTo(this.getTargetPosition(enemy));
+            if (d > this.aggroRange * 1.5) continue; // Hard cutoff for all targeting
+
+            if (enemy.isMinion) {
+                if (d < this.aggroRange && d < minMinionDist) {
+                    minMinionDist = d;
+                    closestMinion = enemy;
+                }
+            } else if (enemy.isTower || enemy.isNexus) {
+                // Structures have lower priority unless no minions are around
+                // Only target if not in spawn grace
+                if (this.spawnGrace <= 0 && d < minStructureDist) {
+                    minStructureDist = d;
                     closestStructure = enemy;
+                }
+            } else if (enemy.isChampion) {
+                if (d < this.aggroRange && d < minChampionDist) {
+                    minChampionDist = d;
+                    closestChampion = enemy;
                 }
             }
         }
-        if (closestStructure) return closestStructure;
 
-        // 4) Fallback: target enemy champion in range (prototype simplification)
-        for (const enemy of enemies) {
-            if (enemy === game?.champion && enemy.team !== this.team && !enemy.stats?.dead) {
-                const d = here.distanceTo(this.getTargetPosition(enemy));
-                if (d < this.aggroRange) return enemy;
-            }
-        }
+        // Priority Hierarchy
+        if (closestMinion) return closestMinion;
+        if (closestStructure) return closestStructure;
+        if (closestChampion) return closestChampion;
 
         return null;
     }
@@ -401,6 +447,8 @@ export class Minion {
             target
         );
         projectile.damage = this.stats.attackDamage;
+        // Ensure team alignment for collision targeting
+        projectile.source = this;
 
         if (game) {
             game.addProjectile(projectile);

@@ -39,11 +39,12 @@ export class WaveManager {
         this.processSpawnQueue();
     }
 
-    // Time-based siege pattern matching LoL pacing
+    // Time-based siege pattern approximating LoL pacing
+    // 0–14m: every 3rd wave, 14–20m: every 2nd, 20m+: every wave
     isSiegeWave(gameTimeSeconds, waveNumber) {
-        if (gameTimeSeconds >= 25 * 60) return true; // After 25: every wave
-        if (gameTimeSeconds >= 15 * 60) return (waveNumber % 2 === 0); // 15–25: every 2nd
-        return (waveNumber % 3 === 0); // Before 15: 6/6/7
+        if (gameTimeSeconds >= 20 * 60) return true;            // 20m+: every wave
+        if (gameTimeSeconds >= 14 * 60) return (waveNumber % 2 === 0); // 14–20m: every 2nd
+        return (waveNumber % 3 === 0);                           // <14m: every 3rd
     }
 
     // Extra melee scaling over time (prototype simplification)
@@ -79,12 +80,12 @@ export class WaveManager {
             const delay = (delayStartMs || 0) + i * 1200; // 1.2s spacing
             setTimeout(() => {
                 // Enqueue spawn so we can respect maxActive cap
-                this.spawnQueue.push(() => this.spawnOne(team, lane, type, gameTimeSeconds, waveNumber));
+                this.spawnQueue.push(() => this.spawnOne(team, lane, type, gameTimeSeconds, waveNumber, i, count));
             }, delay);
         }
     }
 
-    spawnOne(team, lane, type, gameTimeSeconds, waveNumber) {
+    spawnOne(team, lane, type, gameTimeSeconds, waveNumber, formIndex = 0, groupCount = 1) {
         // Capacity check
         if (this.getActiveMinionCount() >= this.maxActive) return false;
 
@@ -102,9 +103,29 @@ export class WaveManager {
         else if (type === 'caster') m.goldValue = Balance.gold.caster;
         else if (type === 'siege') m.goldValue = Balance.gold.siege;
 
-        // Slight random offset to avoid perfect stacking
-        m.mesh.position.x += (Math.random() - 0.5) * 1.5;
-        m.mesh.position.z += (Math.random() - 0.5) * 1.5;
+        // Formation: assign lateral offset across lane width for this group
+        // Compute lane normal using first segment (path[0] -> path[1])
+        if (path && path.length >= 2) {
+            const ax = path[0].x, az = path[0].z;
+            const bx = path[1].x, bz = path[1].z;
+            let dx = bx - ax, dz = bz - az;
+            const len = Math.hypot(dx, dz) || 1;
+            dx /= len; dz /= len;
+            // Perpendicular in XZ
+            const nx = dz, nz = -dx;
+            const spacing = type === 'siege' ? 2.2 : (type === 'caster' ? 1.7 : 1.9);
+            const center = (groupCount - 1) / 2;
+            const lateral = (formIndex - center) * spacing;
+            m.lateralOffset = lateral;
+            // Apply initial spawn offset to position the unit on its lane file
+            m.group.position.x += nx * lateral;
+            m.group.position.z += nz * lateral;
+            if (typeof m.updateCollider === 'function') m.updateCollider();
+        } else {
+            // Fallback slight jitter if path malformed
+            m.mesh.position.x += (Math.random() - 0.5) * 1.0;
+            m.mesh.position.z += (Math.random() - 0.5) * 1.0;
+        }
 
         // Early-wave side-lane speed boost
         if ((lane === 'top' || lane === 'bot') && waveNumber <= 3) {

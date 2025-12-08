@@ -141,15 +141,23 @@ export class Projectile {
 
         const candidates = [];
         if (this.hitEnemies) {
-            const enemyTeam = this.source?.team === 'blue' ? 'red' : 'blue';
+            // Determine enemy team with safe fallbacks
+            let enemyTeam = null;
+            if (this.source && this.source.team) {
+                enemyTeam = this.source.team === 'blue' ? 'red' : 'blue';
+            } else if (this.target && this.target.team) {
+                // Fall back to target's team if source is unknown
+                enemyTeam = this.target.team;
+            }
+            // If still unknown, we will allow hits on any team (rare)
             // Add enemy minions
-            candidates.push(...this.game.minions.filter(m => m.team === enemyTeam && m.active && !m.stats.dead));
+            candidates.push(...this.game.minions.filter(m => (!enemyTeam || m.team === enemyTeam) && m.active && !m.stats.dead));
             // Add enemy towers
-            candidates.push(...this.game.map.towers.filter(t => t.team === enemyTeam && !t.stats.dead));
+            candidates.push(...this.game.map.towers.filter(t => (!enemyTeam || t.team === enemyTeam) && !t.stats.dead));
             // Add enemy nexus
-            candidates.push(...this.game.map.nexuses.filter(n => n.team === enemyTeam && !n.stats.dead));
+            candidates.push(...this.game.map.nexuses.filter(n => (!enemyTeam || n.team === enemyTeam) && !n.stats.dead));
             // Add enemy champion
-            if (this.game.champion && this.game.champion.team === enemyTeam && !this.game.champion.stats.dead) {
+            if (enemyTeam && this.game.champion && this.game.champion.team === enemyTeam && !this.game.champion.stats.dead) {
                 candidates.push(this.game.champion);
             }
         }
@@ -205,7 +213,7 @@ export class Projectile {
             }
 
             // Ground Impact for Tower shots
-            const isSourceStructure = this.source && (this.source.constructor.name === 'Tower' || this.source.constructor.name === 'Nexus');
+            const isSourceStructure = this.source && (this.source.isTower || this.source.isNexus);
             if (isSourceStructure) {
                 // Find ground position (y=0 approx)
                 const groundPos = this.position.clone();
@@ -216,7 +224,7 @@ export class Projectile {
             // Camera Shake (Only for player involved hits or structure hits)
             const isPlayerSource = this.source === this.game.champion;
             const isPlayerTarget = unit === this.game.champion;
-            const isTargetStructure = unit.constructor?.name === 'Tower' || unit.constructor?.name === 'Nexus';
+            const isTargetStructure = unit.isTower || unit.isNexus;
 
             if (isPlayerSource || isPlayerTarget || isTargetStructure || isSourceStructure) {
                 this.game.camera.shake(0.2, 0.15);
@@ -225,8 +233,8 @@ export class Projectile {
 
         // Minion Aggro Logic (if champion hit champion)
         if (this.game && dealt > 0) {
-            const isTargetChamp = unit.constructor?.name === 'Champion';
-            const isSourceChamp = this.source && this.source.constructor?.name === 'Champion';
+            const isTargetChamp = unit.isChampion;
+            const isSourceChamp = this.source && this.source.isChampion;
             if (isTargetChamp && isSourceChamp) {
                 this.game.drawMinionAggroOnChampion(this.source, unit.team);
             }
@@ -234,7 +242,7 @@ export class Projectile {
 
         // Optional ability-specific hook
         if (typeof this.onHitEffect === 'function') {
-            try { this.onHitEffect(unit, this.game); } catch {}
+            try { this.onHitEffect(unit, this.game); } catch { }
         }
 
         // Champion passive on-hit (e.g., cleave near minions)
@@ -267,27 +275,26 @@ export class Projectile {
     }
 
     getHitRadius(target) {
-        const name = target?.constructor?.name || '';
-        if (name === 'Minion') return 1.1;
-        if (name === 'Champion') return 1.4;
-        if (name === 'Tower') return 2.6;
-        if (name === 'Nexus') return 3.0;
+        if (target.isMinion) return 1.1;
+        if (target.isChampion) return 1.4;
+        if (target.isTower) return 2.6;
+        if (target.isNexus) return 3.0;
         return 1.2;
     }
 
     destroy() {
         if (!this.active) return;
         this.active = false;
-        try { this.scene.remove(this.mesh); } catch {}
+        try { this.scene.remove(this.mesh); } catch { }
         const disposeMesh = (m) => {
             if (!m) return;
-            try { m.geometry && m.geometry.dispose && m.geometry.dispose(); } catch {}
-            try { m.material && m.material.dispose && m.material.dispose(); } catch {}
+            try { m.geometry && m.geometry.dispose && m.geometry.dispose(); } catch { }
+            try { m.material && m.material.dispose && m.material.dispose(); } catch { }
         };
         if (this.mesh && this.mesh.isMesh) {
             disposeMesh(this.mesh);
         } else if (this.mesh && this.mesh.traverse) {
-            try { this.mesh.traverse((child) => { if (child.isMesh) disposeMesh(child); }); } catch {}
+            try { this.mesh.traverse((child) => { if (child.isMesh) disposeMesh(child); }); } catch { }
         }
         this.mesh = null;
     }

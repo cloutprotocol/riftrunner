@@ -2,7 +2,7 @@ import { createStats } from './Unit.js';
 
 export const Balance = {
   minions: {
-    firstWaveTime: 5,      // seconds until first wave (fast start)
+    firstWaveTime: 0,      // seconds until first wave (immediate spawn from base)
     waveInterval: 30,       // seconds between waves
     scalingInterval: 90,    // minion stat ramp interval (seconds)
     extraMeleeInterval: 12 * 60, // add +1 melee every 12 minutes (prototype simplification)
