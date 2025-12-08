@@ -32,5 +32,9 @@ if (isDemo) {
     const game = new Game();
     // Expose for quick runtime tuning in console
     window.game = game;
+    // Apply the new default cinematic style to root gameplay
+    if (game && game.debug && typeof game.debug.applyPreset === 'function') {
+        game.debug.applyPreset('cinematic');
+    }
     game.start();
 }

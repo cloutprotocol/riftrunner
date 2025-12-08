@@ -34,7 +34,7 @@ export class GameMap {
         const midLane = new THREE.Mesh(midGeo, laneMat);
         midLane.rotation.x = -Math.PI / 2;
         midLane.rotation.z = -Math.PI / 4;
-        midLane.position.y = 0.1; // Lanes on top
+        midLane.position.y = 0.12; // Lanes on top (bumped to avoid z-fighting)
         midLane.receiveShadow = true;
         this.scene.add(midLane);
 
@@ -43,7 +43,7 @@ export class GameMap {
         const leftGeo = new THREE.PlaneGeometry(14, 330);
         const leftLane = new THREE.Mesh(leftGeo, laneMat);
         leftLane.rotation.x = -Math.PI / 2;
-        leftLane.position.set(-165, 0.1, 0);
+        leftLane.position.set(-165, 0.12, 0);
         leftLane.receiveShadow = true;
         this.scene.add(leftLane);
 
@@ -51,7 +51,7 @@ export class GameMap {
         const topGeo = new THREE.PlaneGeometry(330, 14);
         const topLane = new THREE.Mesh(topGeo, laneMat);
         topLane.rotation.x = -Math.PI / 2;
-        topLane.position.set(0, 0.1, -165);
+        topLane.position.set(0, 0.12, -165);
         topLane.receiveShadow = true;
         this.scene.add(topLane);
 
@@ -60,7 +60,7 @@ export class GameMap {
         const botGeo = new THREE.PlaneGeometry(330, 14);
         const botLane = new THREE.Mesh(botGeo, laneMat);
         botLane.rotation.x = -Math.PI / 2;
-        botLane.position.set(0, 0.1, 165);
+        botLane.position.set(0, 0.12, 165);
         botLane.receiveShadow = true;
         this.scene.add(botLane);
 
@@ -68,7 +68,7 @@ export class GameMap {
         const rightGeo = new THREE.PlaneGeometry(14, 330);
         const rightLane = new THREE.Mesh(rightGeo, laneMat);
         rightLane.rotation.x = -Math.PI / 2;
-        rightLane.position.set(165, 0.1, 0);
+        rightLane.position.set(165, 0.12, 0);
         rightLane.receiveShadow = true;
         this.scene.add(rightLane);
 
@@ -541,7 +541,7 @@ export class GameMap {
         // Moving stripes red/blue
         const stripeW = 20; const speed = 60; const offB = (time * speed) % (stripeW * 2);
         // Left (blue)
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W/2, H); ctx.clip();
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip();
         for (let x = -W; x < W; x += stripeW * 2) {
             ctx.fillStyle = 'rgba(40,150,255,0.25)';
             ctx.beginPath();
@@ -551,7 +551,7 @@ export class GameMap {
         ctx.restore();
         // Right (red)
         const offR = ((-time) * speed) % (stripeW * 2);
-        ctx.save(); ctx.beginPath(); ctx.rect(W/2, 0, W/2, H); ctx.clip();
+        ctx.save(); ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip();
         for (let x = -W; x < W; x += stripeW * 2) {
             ctx.fillStyle = 'rgba(255,60,60,0.25)';
             ctx.beginPath();
@@ -564,20 +564,20 @@ export class GameMap {
         ctx.textAlign = 'center';
         ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10;
         ctx.font = '900 64px sans-serif'; ctx.fillStyle = '#ffffff';
-        ctx.fillText('RIFT RUNNERS', W/2, 96);
+        ctx.fillText('RIFT RUNNERS', W / 2, 96);
         ctx.shadowBlur = 0;
 
         // Scoreboard box
-        const boxW = 220, boxH = 70, boxX = (W-boxW)/2, boxY = H - boxH - 28;
+        const boxW = 220, boxH = 70, boxX = (W - boxW) / 2, boxY = H - boxH - 28;
         ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(boxX, boxY, boxW, boxH);
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3; ctx.strokeRect(boxX, boxY, boxW, boxH);
 
         // Scores
         const fmt = (n) => String(Math.max(0, Math.min(99, n))).padStart(2, '0');
         ctx.font = '900 48px monospace';
-        ctx.fillStyle = '#2aa0ff'; ctx.fillText(fmt(blue), W/2 - 40, boxY + 50);
-        ctx.fillStyle = '#ff3b3b'; ctx.fillText(fmt(red),  W/2 + 40, boxY + 50);
-        ctx.fillStyle = '#ffffff'; ctx.font = '900 32px monospace'; ctx.fillText('-', W/2, boxY + 48);
+        ctx.fillStyle = '#2aa0ff'; ctx.fillText(fmt(blue), W / 2 - 40, boxY + 50);
+        ctx.fillStyle = '#ff3b3b'; ctx.fillText(fmt(red), W / 2 + 40, boxY + 50);
+        ctx.fillStyle = '#ffffff'; ctx.font = '900 32px monospace'; ctx.fillText('-', W / 2, boxY + 48);
 
         texture.needsUpdate = true;
     }
@@ -750,8 +750,8 @@ export class GameMap {
     removeChase() {
         if (!this.chase) return;
         const { police, suspect } = this.chase;
-        try { this.scene.remove(police); } catch {}
-        try { this.scene.remove(suspect); } catch {}
+        try { this.scene.remove(police); } catch { }
+        try { this.scene.remove(suspect); } catch { }
         this.chase = null;
     }
 
@@ -808,7 +808,7 @@ export class GameMap {
                 t.lastPos.copy(t.group.position);
             });
         }
-        
+
         // Background police chase (optional)
         if (this.chase) {
             const c = this.chase;
@@ -827,7 +827,7 @@ export class GameMap {
         if (this._billboard) {
             this._billboard.t = (this._billboard.t || 0) + delta;
             this._billboard._acc = (this._billboard._acc || 0) + delta;
-            if (this._billboard._acc >= 1/30) {
+            if (this._billboard._acc >= 1 / 30) {
                 this._billboard._acc = 0;
                 this.drawBillboard(this._billboard.t);
             }
