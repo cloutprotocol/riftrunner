@@ -1,4 +1,5 @@
 import { GUI } from './GUI.js';
+import { DebugControls } from './DebugControls.js';
 import { Minimap } from './Minimap.js';
 import { AbilitiesUI } from './AbilitiesUI.js';
 import { Shop } from './Shop.js';
@@ -57,6 +58,24 @@ export class Game {
             this.container.appendChild(this.renderer.domElement);
         }
 
+        // Performance config (global hook for other modules)
+        // Defaults favor visuals; toggled by Performance Mode.
+        window.RIFT_PERF = window.RIFT_PERF || {
+            enabled: false,
+            dpr: 2.0,
+            shadowMapSize: 2048,
+            shadowType: 'PCFSoft', // 'PCF' | 'PCFSoft'
+            disableProjectileLights: false,
+            disableTrafficSpotlights: false,
+            disablePost: false,
+            bloomStrength: 1.2,
+            bloomRadius: 0.35,
+            bloomMixStrength: 0.8,
+            bloomThreshold: 0.0,
+            trailModulo: 1,
+            maxParticles: 2000
+        };
+
         this.onGameOver = options.onGameOver; // Callback for external handling
         this.isDemo = options.isDemo || false;
 
@@ -106,6 +125,7 @@ export class Game {
         );
         hemiLight.position.set(0, 200, 0);
         this.scene.add(hemiLight);
+        this._hemiLightRef = hemiLight;
 
         // 2. Main Sun (Directional)
         const dirLight = new THREE.DirectionalLight(
@@ -131,6 +151,7 @@ export class Game {
         dirLight.shadow.bias = -0.0005;
 
         this.scene.add(dirLight);
+        this._dirLightRef = dirLight;
 
         // Lens Flare
         const textureLoader = new THREE.TextureLoader();
@@ -152,6 +173,7 @@ export class Game {
             MapTheme.lighting.ambientIntensity
         );
         this.scene.add(ambientLight);
+        this._ambientLightRef = ambientLight;
 
         // Hover/select infrastructure (must initialize before Map/Champion)
         this.hoverObjects = [];
@@ -189,15 +211,16 @@ export class Game {
         const renderScene = new RenderPass(this.scene, this.camera.instance);
 
         // 1. Bloom Composer (Renders glowing objects only)
-        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), window.RIFT_PERF.bloomStrength, 0.4, 0.85);
         bloomPass.threshold = 0;
-        bloomPass.strength = 1.5; // High strength for the isolated layer
-        bloomPass.radius = 0.5;
+        bloomPass.strength = window.RIFT_PERF.bloomStrength; // reference perf-config
+        bloomPass.radius = window.RIFT_PERF.bloomRadius;
 
         this.bloomComposer = new EffectComposer(this.renderer);
         this.bloomComposer.renderToScreen = false;
         this.bloomComposer.addPass(renderScene);
         this.bloomComposer.addPass(bloomPass);
+        this._bloomPass = bloomPass;
 
         // 2. Final Composer (Mixes Scene + GodRays + Bloom)
         this.finalComposer = new EffectComposer(this.renderer);
@@ -226,6 +249,7 @@ export class Game {
             intensity: 0.5 // Softer rays
         });
         this.finalComposer.addPass(godRaysPass);
+        this._godRaysPass = godRaysPass;
 
         // Mix Pass (Combines Final Scene with Bloom Texture)
         const mixPass = new ShaderPass(
@@ -233,7 +257,7 @@ export class Game {
                 uniforms: {
                     baseTexture: { value: null },
                     bloomTexture: { value: this.bloomComposer.renderTarget2.texture },
-                    bloomStrength: { value: 1.0 } // Adjust mixing strength
+                    bloomStrength: { value: window.RIFT_PERF.bloomMixStrength } // Adjust mixing strength
                 },
                 vertexShader: `
                     varying vec2 vUv;
@@ -256,12 +280,13 @@ export class Game {
         );
         mixPass.needsSwap = true;
         this.finalComposer.addPass(mixPass);
+        this._mixPass = mixPass;
 
         const outputPass = new OutputPass();
         this.finalComposer.addPass(outputPass);
 
         // Store composer reference for resize (we'll resize both)
-        this.composer = this.finalComposer; // For compatibility with existing resize code, but we need to handle bloomComposer too
+        this.composer = this.finalComposer; // kept for compatibility
 
         this.waveManager = new WaveManager(this);
 
@@ -280,7 +305,7 @@ export class Game {
         this.clock = new THREE.Clock();
         this.gameTime = 0; // seconds
 
-        // FPS Counter
+        // FPS / Perf Counter
         this.fpsDiv = document.createElement('div');
         this.fpsDiv.style.position = 'absolute';
         this.fpsDiv.style.top = '10px';
@@ -293,9 +318,24 @@ export class Game {
         this.container.appendChild(this.fpsDiv);
         this.frameCount = 0;
         this.lastTime = 0;
+        this._lastPerfSample = 0;
+        this.performanceMode = !!window.RIFT_PERF.enabled;
+
+        // Keyboard toggle for Performance Mode
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'KeyP') {
+                this.togglePerformanceMode();
+            }
+        });
 
         // Resize Handler
         window.addEventListener('resize', () => this.onWindowResize());
+
+        // Ensure initial performance settings applied
+        this.applyPerformanceMode(this.performanceMode);
+
+        // Debug controls (lil-gui). Press 'G' to toggle visibility.
+        this.debug = new DebugControls(this);
     }
 
     addProjectile(projectile) {
@@ -420,15 +460,33 @@ export class Game {
         this.gameTime += delta;
         const now = performance.now();
 
-        // FPS Counter Logic
+        // FPS / Perf Counter Logic (update once per second)
         this.frameCount++;
         if (now - this.lastTime >= 1000) {
-            this.fpsDiv.innerText = `FPS: ${this.frameCount}`;
+            const r = this.renderer.info;
+            // Light counts (sample once per second)
+            let dir = 0, hemi = 0, point = 0, spot = 0, rect = 0, casters = 0;
+            this.scene.traverse((obj) => {
+                if (obj.isLight) {
+                    if (obj.isDirectionalLight) dir++;
+                    else if (obj.isHemisphereLight) hemi++;
+                    else if (obj.isPointLight) point++;
+                    else if (obj.isSpotLight) spot++;
+                    else if (obj.type === 'RectAreaLight') rect++;
+                }
+                if (obj.castShadow) casters++;
+            });
+            const stats = `FPS: ${this.frameCount}\n` +
+                `drawCalls: ${r.render.calls}  tris: ${r.render.triangles}\n` +
+                `lights d:${dir} h:${hemi} p:${point} s:${spot} ra:${rect}  casters:${casters}\n` +
+                `perf:${this.performanceMode ? 'on' : 'off'} post:${window.RIFT_PERF.disablePost ? 'off' : 'on'}`;
+            this.fpsDiv.innerText = stats;
             this.frameCount = 0;
             this.lastTime = now;
         }
 
         // Update logic
+        this.map.update(delta);
         this.champion.update(delta, this.map.getWalls()); // Fixed: getObstacles -> getWalls
         this.camera.update(delta);
         this.gui.update();
@@ -479,7 +537,23 @@ export class Game {
     }
 
     render() {
-        this.renderer.render(this.scene, this.camera.instance);
+        // If post-processing is disabled (performance mode), render raw
+        if (window.RIFT_PERF.disablePost || !this.finalComposer || !this.bloomComposer) {
+            this.renderer.render(this.scene, this.camera.instance);
+            return;
+        }
+
+        // Selective bloom: render bloom layer only, then full scene with mix
+        const cam = this.camera.instance;
+        const prevMask = cam.layers.mask;
+        // Bloom layer
+        cam.layers.set(this.BLOOM_SCENE);
+        this.bloomComposer.render();
+        // Base scene
+        cam.layers.set(0);
+        this.finalComposer.render();
+        // Restore
+        cam.layers.mask = prevMask;
     }
 
     dispose() {
@@ -504,8 +578,52 @@ export class Game {
         this.camera.instance.aspect = window.innerWidth / window.innerHeight;
         this.camera.instance.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        if (this.composer) {
-            this.composer.setSize(window.innerWidth, window.innerHeight);
+        if (this.finalComposer) this.finalComposer.setSize(window.innerWidth, window.innerHeight);
+        if (this.bloomComposer) this.bloomComposer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // Apply current window.RIFT_PERF settings without overriding them.
+    applyPerfSettings() {
+        const PERF = window.RIFT_PERF || {};
+        // DPR
+        const targetDpr = Math.min(window.devicePixelRatio, PERF.dpr || 1);
+        this.renderer.setPixelRatio(targetDpr);
+        // Shadows
+        const type = (PERF.shadowType === 'PCF') ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+        this.renderer.shadowMap.type = type;
+        const size = PERF.shadowMapSize || 1024;
+        let dirLightRef = this._dirLightRef;
+        if (dirLightRef && dirLightRef.shadow && dirLightRef.shadow.mapSize) {
+            if (dirLightRef.shadow.mapSize.width !== size || dirLightRef.shadow.mapSize.height !== size) {
+                dirLightRef.shadow.mapSize.width = size;
+                dirLightRef.shadow.mapSize.height = size;
+                if (dirLightRef.shadow.map) dirLightRef.shadow.map.dispose();
+                dirLightRef.shadow.needsUpdate = true;
+            }
+        }
+        // Traffic spotlights
+        if (this.map && typeof this.map.setTrafficSpotlightsEnabled === 'function') {
+            this.map.setTrafficSpotlightsEnabled(!PERF.disableTrafficSpotlights);
+        }
+        // Post-processing params
+        if (this._bloomPass) {
+            if (typeof PERF.bloomStrength === 'number') this._bloomPass.strength = PERF.bloomStrength;
+            if (typeof PERF.bloomRadius === 'number') this._bloomPass.radius = PERF.bloomRadius;
+            if (typeof PERF.bloomThreshold === 'number') this._bloomPass.threshold = PERF.bloomThreshold;
+        }
+        if (this._godRaysPass) this._godRaysPass.enabled = !PERF.disablePost && this._godRaysPass.enabled;
+        if (this._mixPass && this._mixPass.uniforms && this._mixPass.uniforms.bloomStrength) {
+            if (typeof PERF.bloomMixStrength === 'number') this._mixPass.uniforms.bloomStrength.value = PERF.bloomMixStrength;
+        }
+        // Tone mapping: when post is on, renderer should not re-tone-map
+        this.renderer.toneMapping = PERF.disablePost ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+        // VFX
+        if (this.vfx && typeof this.vfx.setPerfConfig === 'function') this.vfx.setPerfConfig(PERF);
+        // Update projectile lights visibility for existing projectiles
+        if (this.projectiles && Array.isArray(this.projectiles)) {
+            for (const p of this.projectiles) {
+                if (p && p.light) p.light.visible = !(PERF.disableProjectileLights);
+            }
         }
     }
 
@@ -577,5 +695,59 @@ export class Game {
 
         const starMesh = new THREE.Points(starsGeometry, starsMaterial);
         this.scene.add(starMesh);
+    }
+
+    togglePerformanceMode() {
+        this.applyPerformanceMode(!this.performanceMode);
+    }
+
+    applyPerformanceMode(enabled) {
+        this.performanceMode = enabled;
+        // Update global for other modules (projectiles, VFX, etc.)
+        if (enabled) {
+            window.RIFT_PERF.enabled = true;
+            window.RIFT_PERF.dpr = 1.5;
+            window.RIFT_PERF.shadowMapSize = 1024;
+            window.RIFT_PERF.shadowType = 'PCF';
+            window.RIFT_PERF.disableProjectileLights = true;
+            window.RIFT_PERF.disableTrafficSpotlights = true;
+            window.RIFT_PERF.disablePost = true; // disable post for max fps; toggle off to keep bloom/godrays
+            window.RIFT_PERF.bloomStrength = 0.8;
+            window.RIFT_PERF.bloomRadius = 0.3;
+            window.RIFT_PERF.bloomMixStrength = 0.6;
+            window.RIFT_PERF.trailModulo = 3; // every 3rd frame
+            window.RIFT_PERF.maxParticles = 600;
+        } else {
+            window.RIFT_PERF.enabled = false;
+            window.RIFT_PERF.dpr = 2.0;
+            window.RIFT_PERF.shadowMapSize = 2048;
+            window.RIFT_PERF.shadowType = 'PCFSoft';
+            window.RIFT_PERF.disableProjectileLights = false;
+            window.RIFT_PERF.disableTrafficSpotlights = false;
+            window.RIFT_PERF.disablePost = false;
+            window.RIFT_PERF.bloomStrength = 1.2;
+            window.RIFT_PERF.bloomRadius = 0.35;
+            window.RIFT_PERF.bloomMixStrength = 0.8;
+            window.RIFT_PERF.trailModulo = 1;
+            window.RIFT_PERF.maxParticles = 2000;
+        }
+
+        // Apply the current PERF settings to the engine
+        this.applyPerfSettings();
+
+        // Propagate perf config to VFX
+        if (this.vfx && typeof this.vfx.setPerfConfig === 'function') {
+            this.vfx.setPerfConfig(window.RIFT_PERF);
+        }
+
+        // Toggle shadows on dynamic small items when enabling perf
+        if (enabled) {
+            // Minions
+            if (this.minions) this.minions.forEach(m => { if (m?.mesh) { m.mesh.castShadow = false; m.mesh.receiveShadow = false; } });
+            // Projectiles
+            if (this.projectiles) this.projectiles.forEach(p => { if (p?.mesh) { p.mesh.castShadow = false; p.mesh.receiveShadow = false; } if (p?.light) { p.light.visible = !window.RIFT_PERF.disableProjectileLights; } });
+            // Tower plates
+            if (this.map?.towers) this.map.towers.forEach(t => { if (t?.plates) t.plates.forEach(pl => { pl.castShadow = false; pl.receiveShadow = false; }); });
+        }
     }
 }

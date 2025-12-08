@@ -22,16 +22,19 @@ export class Champion {
 
         // Visuals
         const geometry = new THREE.CapsuleGeometry(0.8, 2, 4, 8);
-        // Toon material for champion
-        const material = new THREE.MeshToonMaterial({
+        // Neon/Gold material for champion
+        const material = new THREE.MeshStandardMaterial({
             color: 0xffd700, // Gold
-            emissive: 0xaa6600,
-            emissiveIntensity: 0.2
+            roughness: 0.2,
+            metalness: 0.8,
+            emissive: 0xffaa00,
+            emissiveIntensity: 0.5
         });
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.position.y = 2;
         this.mesh.castShadow = true;
         this.mesh.receiveShadow = true;
+        this.mesh.layers.enable(1); // Bloom
         this.scene.add(this.mesh);
 
         // Atmospheric Light (Player Volume)
@@ -374,6 +377,10 @@ export class Champion {
         proj.damageType = 'physical';
         proj.source = this;
         this.game.addProjectile(proj);
+        // Muzzle Flash
+        if (this.game.vfx) {
+            this.game.vfx.createExplosion(startPos, 0xffff66, 0.3);
+        }
     }
 
     updateCollider() {

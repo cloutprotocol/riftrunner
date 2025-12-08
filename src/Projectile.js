@@ -38,19 +38,25 @@ export class Projectile {
             metalness: 0.5
         });
         this.mesh = new THREE.Mesh(geometry, material);
-        this.mesh.castShadow = true;
-        this.mesh.receiveShadow = true;
+        // Respect performance config at creation
+        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
+        const enableShadows = !(PERF && PERF.enabled); // disable small-object shadows in perf mode
+        this.mesh.castShadow = enableShadows;
+        this.mesh.receiveShadow = enableShadows;
 
         // Enable Bloom Layer
         this.mesh.layers.enable(1);
 
         this.mesh.position.copy(this.position);
 
-        // Light
-        this.light = new THREE.PointLight(this.color, 2, 8);
-        this.light.position.set(0, 0, 0);
-        this.light.layers.enable(1); // Bloom the light too? (Doesn't affect mesh, but good practice)
-        this.mesh.add(this.light);
+        // Light (optional; disabled in Performance Mode)
+        const useLight = !(PERF && PERF.disableProjectileLights);
+        if (useLight) {
+            this.light = new THREE.PointLight(this.color, 2, 8);
+            this.light.position.set(0, 0, 0);
+            this.light.layers.enable(1);
+            this.mesh.add(this.light);
+        }
 
         this.scene.add(this.mesh);
     }

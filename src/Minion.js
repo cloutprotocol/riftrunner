@@ -15,16 +15,20 @@ const MinionAssets = {
         this.geometries.caster = new THREE.ConeGeometry(0.9, 1.6, 6);
         this.geometries.siege = new THREE.CylinderGeometry(1.2, 1.4, 1.2, 8);
 
-        // Materials (Toon)
-        const toonMat = (col) => new THREE.MeshToonMaterial({
+        // Materials (Standard/Neon)
+        const neonMat = (col, emissiveInt = 0.5) => new THREE.MeshStandardMaterial({
             color: col,
+            roughness: 0.3,
+            metalness: 0.7,
+            emissive: col,
+            emissiveIntensity: emissiveInt
         });
 
-        this.materials.blueMelee = toonMat(0x3b6cff);
-        this.materials.redMelee = toonMat(0xff3b3b);
-        this.materials.blueCaster = toonMat(0x3b6cff);
-        this.materials.redCaster = toonMat(0xff3b3b);
-        this.materials.siege = toonMat(0xffaa00);
+        this.materials.blueMelee = neonMat(0x3b6cff);
+        this.materials.redMelee = neonMat(0xff3b3b);
+        this.materials.blueCaster = neonMat(0x3b6cff, 0.8); // Brighter casters
+        this.materials.redCaster = neonMat(0xff3b3b, 0.8);
+        this.materials.siege = neonMat(0xffaa00, 0.6);
 
         this.initialized = true;
     },
@@ -61,14 +65,16 @@ export class Minion {
         this.group.position.set(startPos.x, 1, startPos.z); // y=1 for height
         this.scene.add(this.group);
 
-        // Visuals (Shared)
+        // Visuals (Shared Geometry, Cloned Material for independent HitFlash)
         const assets = MinionAssets.get(type, team);
-        this.mesh = new THREE.Mesh(assets.geometry, assets.material);
-        this.mesh.castShadow = true;
-        this.mesh.receiveShadow = true;
+        this.mesh = new THREE.Mesh(assets.geometry, assets.material.clone());
+        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
+        const enableShadows = !(PERF && PERF.enabled);
+        this.mesh.castShadow = enableShadows;
+        this.mesh.receiveShadow = enableShadows;
 
-        // Enable Bloom Layer for Minions (optional, but looks cool)
-        // this.mesh.layers.enable(1); 
+        // Enable Bloom Layer for Minions
+        this.mesh.layers.enable(1);
 
         this.group.add(this.mesh);
 
@@ -393,6 +399,11 @@ export class Minion {
 
         if (game) {
             game.addProjectile(projectile);
+            // Muzzle Flash
+            if (game.vfx) {
+                // Small flash at firing point
+                game.vfx.createExplosion(startPos, projectile.color, 0.2);
+            }
         }
     }
 

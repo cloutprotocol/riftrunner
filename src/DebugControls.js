@@ -1,0 +1,311 @@
+import { GUI as DatGUI } from 'three/addons/libs/lil-gui.module.min.js';
+
+export class DebugControls {
+    constructor(game) {
+        this.game = game;
+        this.gui = new DatGUI({ title: 'Rift Debug' });
+        this.gui.domElement.style.zIndex = '1002';
+        this._build();
+
+        // Toggle visibility with G
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'KeyG') {
+                if (this.gui._hidden) this.gui.show(); else this.gui.hide();
+            }
+        });
+    }
+
+    _build() {
+        const g = this.gui;
+        const PERF = window.RIFT_PERF || {};
+
+        // Post
+        const fPost = g.addFolder('Post');
+        const postParams = {
+            postEnabled: !(PERF.disablePost),
+            bloomEnabled: this.game._bloomPass ? this.game._bloomPass.enabled : true,
+            bloomStrength: PERF.bloomStrength ?? 1.2,
+            bloomRadius: PERF.bloomRadius ?? 0.35,
+            bloomThreshold: PERF.bloomThreshold ?? 0.0,
+            bloomMixStrength: PERF.bloomMixStrength ?? 0.8,
+            exposure: this.game.renderer.toneMappingExposure ?? 1.1,
+            godRaysEnabled: this.game._godRaysPass ? this.game._godRaysPass.enabled : true,
+            godRaysIntensity: this.game._godRaysPass ? (this.game._godRaysPass.godrayCombineUniforms?.fGodRayIntensity?.value ?? 0.5) : 0.5,
+        };
+
+        fPost.add(postParams, 'postEnabled').name('Enable Post').onChange((v) => {
+            window.RIFT_PERF.disablePost = !v;
+            this.game.applyPerfSettings();
+        });
+        fPost.add(postParams, 'bloomEnabled').name('Enable Bloom').onChange((v) => {
+            if (this.game._bloomPass) this.game._bloomPass.enabled = v;
+        });
+        fPost.add(postParams, 'bloomStrength', 0.0, 2.5, 0.01).onChange((v) => {
+            window.RIFT_PERF.bloomStrength = v; if (this.game._bloomPass) this.game._bloomPass.strength = v;
+        });
+        fPost.add(postParams, 'bloomRadius', 0.0, 1.5, 0.01).onChange((v) => {
+            window.RIFT_PERF.bloomRadius = v; if (this.game._bloomPass) this.game._bloomPass.radius = v;
+        });
+        fPost.add(postParams, 'bloomThreshold', 0.0, 1.0, 0.001).onChange((v) => {
+            window.RIFT_PERF.bloomThreshold = v; if (this.game._bloomPass) this.game._bloomPass.threshold = v;
+        });
+        fPost.add(postParams, 'bloomMixStrength', 0.0, 2.0, 0.01).name('Bloom Mix').onChange((v) => {
+            window.RIFT_PERF.bloomMixStrength = v; if (this.game._mixPass) this.game._mixPass.uniforms.bloomStrength.value = v;
+        });
+        fPost.add(postParams, 'exposure', 0.1, 2.5, 0.01).onChange((v) => {
+            this.game.renderer.toneMappingExposure = v;
+        });
+        fPost.add(postParams, 'godRaysEnabled').name('God Rays').onChange((v) => {
+            if (this.game._godRaysPass) this.game._godRaysPass.enabled = v;
+        });
+        fPost.add(postParams, 'godRaysIntensity', 0.0, 2.0, 0.01).name('Rays Intensity').onChange((v) => {
+            if (this.game._godRaysPass && this.game._godRaysPass.godrayCombineUniforms) {
+                this.game._godRaysPass.godrayCombineUniforms.fGodRayIntensity.value = v;
+            }
+        });
+        fPost.open();
+
+        // Fog
+        const fFog = g.addFolder('Fog');
+        const fog = this.game.scene.fog;
+        const fogParams = {
+            density: fog?.density ?? 0.0015,
+            color: `#${(fog?.color?.getHexString?.() ?? '000000')}`
+        };
+        if (fog) {
+            fFog.add(fogParams, 'density', 0.0, 0.01, 0.0001).onChange((v) => {
+                fog.density = v;
+            });
+            fFog.addColor(fogParams, 'color').onChange((v) => {
+                fog.color.set(v);
+            });
+            fFog.open();
+        }
+
+        // Lighting
+        const fLight = g.addFolder('Lighting');
+        const lParams = {
+            ambientIntensity: this.game._ambientLightRef?.intensity ?? 1.0,
+            ambientColor: `#${(this.game._ambientLightRef?.color?.getHexString?.() ?? 'ffffff')}`,
+            sunIntensity: this.game._dirLightRef?.intensity ?? 2.0,
+            hemiIntensity: this.game._hemiLightRef?.intensity ?? 1.0
+        };
+        if (this.game._ambientLightRef) {
+            fLight.add(lParams, 'ambientIntensity', 0.0, 3.0, 0.01).onChange((v) => { this.game._ambientLightRef.intensity = v; });
+            fLight.addColor(lParams, 'ambientColor').onChange((v) => { this.game._ambientLightRef.color.set(v); });
+        }
+        if (this.game._dirLightRef) fLight.add(lParams, 'sunIntensity', 0.0, 5.0, 0.01).onChange((v) => { this.game._dirLightRef.intensity = v; });
+        if (this.game._hemiLightRef) fLight.add(lParams, 'hemiIntensity', 0.0, 5.0, 0.01).onChange((v) => { this.game._hemiLightRef.intensity = v; });
+
+        // Perf & VFX
+        const fPerf = g.addFolder('Perf & VFX');
+        const perfParams = {
+            perfMode: !!this.game.performanceMode,
+            pixelRatio: PERF.dpr ?? 2.0,
+            shadowType: PERF.shadowType || 'PCFSoft',
+            shadowMapSize: PERF.shadowMapSize || 2048,
+            projectileLights: !(PERF.disableProjectileLights),
+            trafficSpotlights: !(PERF.disableTrafficSpotlights),
+            trailModulo: this.game.vfx?.trailModulo ?? 1,
+            maxParticles: this.game.vfx?.maxParticles ?? 2000
+        };
+        fPerf.add(perfParams, 'perfMode').name('Performance Mode').onChange((v) => {
+            this.game.applyPerformanceMode(v);
+        });
+        fPerf.add(perfParams, 'pixelRatio', 0.5, 2.0, 0.05).name('Max DPR').onChange((v) => {
+            window.RIFT_PERF.dpr = v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'shadowType', ['PCFSoft', 'PCF']).onChange((v) => {
+            window.RIFT_PERF.shadowType = v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'shadowMapSize', [512, 1024, 1536, 2048]).onChange((v) => {
+            window.RIFT_PERF.shadowMapSize = Number(v); this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'projectileLights').name('Projectile Lights').onChange((v) => {
+            window.RIFT_PERF.disableProjectileLights = !v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'trafficSpotlights').name('Traffic Spotlights').onChange((v) => {
+            window.RIFT_PERF.disableTrafficSpotlights = !v; this.game.applyPerfSettings();
+        });
+        fPerf.add(perfParams, 'trailModulo', 1, 6, 1).onChange((v) => {
+            window.RIFT_PERF.trailModulo = v; if (this.game.vfx) this.game.vfx.setPerfConfig(window.RIFT_PERF);
+        });
+        fPerf.add(perfParams, 'maxParticles', 50, 4000, 50).onChange((v) => {
+            window.RIFT_PERF.maxParticles = v; if (this.game.vfx) this.game.vfx.setPerfConfig(window.RIFT_PERF);
+        });
+
+        fPerf.open();
+
+        // Presets & Persistence
+        const fPresets = g.addFolder('Presets');
+        const api = {
+            cinematic: () => this.applyPreset('cinematic'),
+            balanced: () => this.applyPreset('balanced'),
+            maxfps: () => this.applyPreset('maxfps'),
+            save: () => this.saveToStorage(),
+            load: () => this.loadFromStorage(true),
+            reset: () => this.resetDefaults()
+        };
+        fPresets.add(api, 'cinematic').name('Cinematic');
+        fPresets.add(api, 'balanced').name('Balanced');
+        fPresets.add(api, 'maxfps').name('Max FPS');
+        fPresets.add(api, 'save').name('Save');
+        fPresets.add(api, 'load').name('Load');
+        fPresets.add(api, 'reset').name('Reset Defaults');
+        fPresets.open();
+
+        // Attempt to load saved settings automatically
+        this.loadFromStorage(false);
+        // Ensure GUI reflects runtime
+        if (typeof g.controllersRecursive === 'function') g.controllersRecursive().forEach(c => c.updateDisplay());
+    }
+
+    // ----- Presets -----
+    applyPreset(name) {
+        const PERF = window.RIFT_PERF || {};
+        const fog = this.game.scene.fog;
+        const setGodRaysIntensity = (v) => {
+            if (this.game._godRaysPass && this.game._godRaysPass.godrayCombineUniforms) {
+                this.game._godRaysPass.godrayCombineUniforms.fGodRayIntensity.value = v;
+            }
+        };
+
+        if (name === 'cinematic') {
+            Object.assign(PERF, {
+                enabled: false,
+                dpr: 2.0,
+                shadowMapSize: 2048,
+                shadowType: 'PCFSoft',
+                disableProjectileLights: false,
+                disableTrafficSpotlights: false,
+                disablePost: false,
+                bloomStrength: 1.2,
+                bloomRadius: 0.35,
+                bloomThreshold: 0.0,
+                bloomMixStrength: 0.8,
+                trailModulo: 1,
+                maxParticles: 2000
+            });
+            if (fog) { fog.density = 0.0012; fog.color.set('#000511'); }
+            this.game.renderer.toneMappingExposure = 1.1;
+            if (this.game._bloomPass) this.game._bloomPass.enabled = true;
+            if (this.game._godRaysPass) this.game._godRaysPass.enabled = true;
+            setGodRaysIntensity(0.6);
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.8;
+        } else if (name === 'balanced') {
+            Object.assign(PERF, {
+                enabled: false,
+                dpr: 1.5,
+                shadowMapSize: 1536,
+                shadowType: 'PCFSoft',
+                disableProjectileLights: false,
+                disableTrafficSpotlights: true,
+                disablePost: false,
+                bloomStrength: 0.9,
+                bloomRadius: 0.3,
+                bloomThreshold: 0.0,
+                bloomMixStrength: 0.7,
+                trailModulo: 2,
+                maxParticles: 1200
+            });
+            if (fog) { fog.density = 0.0010; fog.color.set('#000511'); }
+            this.game.renderer.toneMappingExposure = 1.05;
+            if (this.game._bloomPass) this.game._bloomPass.enabled = true;
+            if (this.game._godRaysPass) this.game._godRaysPass.enabled = false;
+            setGodRaysIntensity(0.4);
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.7;
+        } else if (name === 'maxfps') {
+            Object.assign(PERF, {
+                enabled: true,
+                dpr: 1.25,
+                shadowMapSize: 1024,
+                shadowType: 'PCF',
+                disableProjectileLights: true,
+                disableTrafficSpotlights: true,
+                disablePost: true,
+                bloomStrength: 0.8,
+                bloomRadius: 0.3,
+                bloomThreshold: 0.0,
+                bloomMixStrength: 0.6,
+                trailModulo: 3,
+                maxParticles: 600
+            });
+            if (fog) { fog.density = 0.0009; fog.color.set('#000511'); }
+            this.game.renderer.toneMappingExposure = 1.0;
+            if (this.game._bloomPass) this.game._bloomPass.enabled = false;
+            if (this.game._godRaysPass) this.game._godRaysPass.enabled = false;
+            setGodRaysIntensity(0.4);
+            if (this.game._ambientLightRef) this.game._ambientLightRef.intensity = 0.6;
+        }
+
+        // Apply and refresh GUI
+        this.game.applyPerfSettings();
+        if (typeof this.gui.controllersRecursive === 'function') this.gui.controllersRecursive().forEach(c => c.updateDisplay());
+    }
+
+    // ----- Persistence -----
+    getSettingsFromRuntime() {
+        const PERF = window.RIFT_PERF || {};
+        const fog = this.game.scene.fog;
+        return {
+            perf: { ...PERF },
+            fogDensity: fog?.density ?? 0,
+            fogColor: `#${(fog?.color?.getHexString?.() ?? '000000')}`,
+            exposure: this.game.renderer.toneMappingExposure ?? 1.0,
+            bloomEnabled: !!(this.game._bloomPass && this.game._bloomPass.enabled),
+            bloomMixStrength: this.game._mixPass?.uniforms?.bloomStrength?.value ?? 0.8,
+            godRaysEnabled: !!(this.game._godRaysPass && this.game._godRaysPass.enabled),
+            godRaysIntensity: (this.game._godRaysPass && this.game._godRaysPass.godrayCombineUniforms) ? this.game._godRaysPass.godrayCombineUniforms.fGodRayIntensity.value : 0.5,
+            ambientIntensity: this.game._ambientLightRef?.intensity ?? 0.8,
+            ambientColor: `#${(this.game._ambientLightRef?.color?.getHexString?.() ?? 'ffffff')}`,
+            sunIntensity: this.game._dirLightRef?.intensity ?? 2.0,
+            hemiIntensity: this.game._hemiLightRef?.intensity ?? 1.0
+        };
+    }
+
+    applySettings(obj) {
+        if (!obj) return;
+        const { perf, fogDensity, fogColor, exposure, bloomEnabled, bloomMixStrength, godRaysEnabled, godRaysIntensity, ambientIntensity, ambientColor, sunIntensity, hemiIntensity } = obj;
+        if (perf) Object.assign(window.RIFT_PERF, perf);
+        if (this.game.scene.fog) {
+            if (typeof fogDensity === 'number') this.game.scene.fog.density = fogDensity;
+            if (fogColor) this.game.scene.fog.color.set(fogColor);
+        }
+        if (typeof exposure === 'number') this.game.renderer.toneMappingExposure = exposure;
+        if (typeof bloomEnabled === 'boolean' && this.game._bloomPass) this.game._bloomPass.enabled = bloomEnabled;
+        if (typeof bloomMixStrength === 'number' && this.game._mixPass?.uniforms?.bloomStrength) this.game._mixPass.uniforms.bloomStrength.value = bloomMixStrength;
+        if (typeof godRaysEnabled === 'boolean' && this.game._godRaysPass) this.game._godRaysPass.enabled = godRaysEnabled;
+        if (typeof godRaysIntensity === 'number' && this.game._godRaysPass?.godrayCombineUniforms) this.game._godRaysPass.godrayCombineUniforms.fGodRayIntensity.value = godRaysIntensity;
+        if (this.game._ambientLightRef) {
+            if (typeof ambientIntensity === 'number') this.game._ambientLightRef.intensity = ambientIntensity;
+            if (ambientColor) this.game._ambientLightRef.color.set(ambientColor);
+        }
+        if (this.game._dirLightRef && typeof sunIntensity === 'number') this.game._dirLightRef.intensity = sunIntensity;
+        if (this.game._hemiLightRef && typeof hemiIntensity === 'number') this.game._hemiLightRef.intensity = hemiIntensity;
+
+        this.game.applyPerfSettings();
+        if (typeof this.gui.controllersRecursive === 'function') this.gui.controllersRecursive().forEach(c => c.updateDisplay());
+    }
+
+    saveToStorage() {
+        try {
+            const data = this.getSettingsFromRuntime();
+            localStorage.setItem('riftrunner.settings', JSON.stringify(data));
+        } catch (e) { /* ignore */ }
+    }
+
+    loadFromStorage(apply = true) {
+        try {
+            const raw = localStorage.getItem('riftrunner.settings');
+            if (!raw) return false;
+            const data = JSON.parse(raw);
+            if (apply) this.applySettings(data); else return data;
+            return true;
+        } catch (e) { return false; }
+    }
+
+    resetDefaults() {
+        localStorage.removeItem('riftrunner.settings');
+        this.applyPreset('cinematic');
+    }
+}

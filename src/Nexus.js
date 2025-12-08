@@ -63,7 +63,7 @@ export class Nexus {
             width: 5,
             height: 0.3,
             yOffset: 12.0,
-            show: false,
+            show: true, // Always show
             team: this.team,
             maxHp: this.stats.maxHp
         });

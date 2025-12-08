@@ -9,5 +9,7 @@ if (isDemo) {
     new DemoMode();
 } else {
     const game = new Game();
+    // Expose for quick runtime tuning in console
+    window.game = game;
     game.start();
 }

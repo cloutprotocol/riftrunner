@@ -131,6 +131,8 @@ export class GameMap {
 
         // Background Buildings (Cityscape)
         this.createBackgroundBuildings();
+        this.createBillboards();
+        this.createTraffic();
     }
 
     createBackgroundBuildings() {
@@ -444,8 +446,13 @@ export class GameMap {
                 // Distance from x-z=0.
                 if (Math.abs(x - z) < 30) continue; // Too close to River
 
-                // Base proximity
-                if (x * x + z * z > 140 * 140) continue; // Keep inside map
+                // Base proximity (Keep inside map)
+                if (x * x + z * z > 140 * 140) continue;
+
+                // Nexus Protection (Safe Zone)
+                const distToBlueNexus = Math.sqrt(Math.pow(x - (-165), 2) + Math.pow(z - 165, 2));
+                const distToRedNexus = Math.sqrt(Math.pow(x - 165, 2) + Math.pow(z - (-165), 2));
+                if (distToBlueNexus < 40 || distToRedNexus < 40) continue;
 
                 dummy.position.set(x, 0, z);
                 const w = 10 + Math.random() * 15;
@@ -481,6 +488,142 @@ export class GameMap {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
+    }
+
+    createBillboards() {
+        const geometry = new THREE.PlaneGeometry(80, 40); // Giant
+
+        // Procedural texture
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+
+        // Background
+        ctx.fillStyle = '#050011';
+        ctx.fillRect(0, 0, 512, 256);
+
+        // Text
+        ctx.textAlign = 'center';
+        ctx.shadowColor = '#aa00ff';
+        ctx.shadowBlur = 30;
+
+        ctx.font = 'bold 60px sans-serif';
+        ctx.fillStyle = '#e0aaff';
+        ctx.fillText('RIFT', 256, 100);
+
+        ctx.font = '900 90px sans-serif';
+        ctx.fillStyle = '#aa00ff';
+        ctx.fillText('RUNNERS', 256, 190);
+
+        // Border
+        ctx.strokeStyle = '#aa00ff';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, 504, 248);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 1.0
+        });
+
+        const mesh = new THREE.Mesh(geometry, mat);
+
+        // Position: High up, North side
+        mesh.position.set(0, 120, -350);
+        mesh.lookAt(0, 60, 0);
+        mesh.layers.enable(1); // Bloom
+        this.scene.add(mesh);
+    }
+
+    createTraffic() {
+        this.traffic = [];
+        const count = 5;
+
+        for (let i = 0; i < count; i++) {
+            const group = new THREE.Group();
+
+            // Body (Dark silhouette)
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(4, 2, 8),
+                new THREE.MeshBasicMaterial({ color: 0x000000 })
+            );
+            group.add(body);
+
+            // Red Tail Light (Blinking)
+            const tailLight = new THREE.PointLight(0xff0000, 2, 20);
+            tailLight.position.set(0, 0, -4);
+            group.add(tailLight);
+
+            const tailMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.5),
+                new THREE.MeshBasicMaterial({ color: 0xff0000 })
+            );
+            tailMesh.position.set(0, 0, -4);
+            tailMesh.layers.enable(1);
+            group.add(tailMesh);
+
+            // Searchlight (Spotlight)
+            const spot = new THREE.SpotLight(0xffffff, 5, 100, 0.5, 0.5, 1);
+            spot.position.set(0, -1, 3);
+            spot.target.position.set(0, -20, 10);
+            group.add(spot);
+            group.add(spot.target);
+
+            // Random start pos
+            const angle = Math.random() * Math.PI * 2;
+            const radius = 180 + Math.random() * 100;
+            group.position.set(
+                Math.cos(angle) * radius,
+                60 + Math.random() * 40,
+                Math.sin(angle) * radius
+            );
+
+            // Circular flight path
+            const speed = 0.2 + Math.random() * 0.3;
+
+            this.scene.add(group);
+            this.traffic.push({ group, angle, radius, speed, height: group.position.y });
+        }
+    }
+
+    // Enable/disable spotlights on traffic groups to save perf
+    setTrafficSpotlightsEnabled(enabled) {
+        if (!this.traffic) return;
+        this.traffic.forEach(t => {
+            if (!t || !t.group) return;
+            t.group.traverse((obj) => {
+                if (obj.isSpotLight) {
+                    obj.visible = !!enabled;
+                    if (obj.target) obj.target.visible = !!enabled;
+                    // Optional: reduce intensity when enabling
+                    if (enabled) {
+                        obj.intensity = Math.min(obj.intensity, 3);
+                    }
+                }
+            });
+        });
+    }
+
+    update(delta) {
+        // Animate Traffic
+        if (this.traffic) {
+            this.traffic.forEach(t => {
+                t.angle += t.speed * delta * 0.1; // Slow orbit
+                t.group.position.x = Math.cos(t.angle) * t.radius;
+                t.group.position.z = Math.sin(t.angle) * t.radius;
+                t.group.lookAt(
+                    Math.cos(t.angle + 0.1) * t.radius,
+                    t.height,
+                    Math.sin(t.angle + 0.1) * t.radius
+                );
+
+                // Bobbing
+                t.group.position.y = t.height + Math.sin(Date.now() * 0.001 + t.angle) * 5;
+            });
+        }
     }
 
     getWalls() {

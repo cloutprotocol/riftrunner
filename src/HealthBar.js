@@ -148,7 +148,8 @@ export class HealthBar {
             uniforms: this.uniforms,
             transparent: true,
             side: THREE.DoubleSide,
-            depthTest: true,
+            side: THREE.DoubleSide,
+            depthTest: false, // Always visible on top
             depthWrite: false
         });
 

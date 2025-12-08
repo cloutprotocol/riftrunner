@@ -8,10 +8,30 @@ export class VFXManager {
         this.domRoot = domRoot || document.body;
         this.particles = [];
         this.floatTexts = [];
+        const PERF = (typeof window !== 'undefined' && window.RIFT_PERF) ? window.RIFT_PERF : null;
+        this.trailModulo = (PERF && typeof PERF.trailModulo === 'number') ? Math.max(1, Math.floor(PERF.trailModulo)) : 1;
+        this.maxParticles = (PERF && typeof PERF.maxParticles === 'number') ? Math.max(50, Math.floor(PERF.maxParticles)) : 2000;
+        this._trailTick = 0;
 
         // Reusable geometry/material for simple particles
         this.particleGeo = new THREE.PlaneGeometry(0.5, 0.5);
+
+        // Procedural Glow Texture
+        const canvas = document.createElement('canvas');
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        grad.addColorStop(0.2, 'rgba(255, 255, 255, 0.8)');
+        grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.2)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 32, 32);
+        const particleTex = new THREE.CanvasTexture(canvas);
+
         this.particleMat = new THREE.MeshBasicMaterial({
+            map: particleTex,
             color: 0xffffff,
             side: THREE.DoubleSide,
             transparent: true,
@@ -33,64 +53,135 @@ export class VFXManager {
 
     setCamera(camera) { this.camera = camera; }
     setRenderer(renderer) { this.renderer = renderer; }
+    setPerfConfig(perf) {
+        if (!perf) return;
+        if (typeof perf.trailModulo === 'number') this.trailModulo = Math.max(1, Math.floor(perf.trailModulo));
+        if (typeof perf.maxParticles === 'number') this.maxParticles = Math.max(50, Math.floor(perf.maxParticles));
+    }
 
     createTrail(target, color) {
-        // This function will be called every frame by the projectile to spawn a trail particle
+        // Throttle by modulo and cap particle count
+        this._trailTick = (this._trailTick + 1) | 0;
+        if (this.trailModulo > 1 && (this._trailTick % this.trailModulo) !== 0) return;
+        if (this.particles.length >= this.maxParticles) return;
+        // Smoother, smaller trail
         const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
         particle.material.color.setHex(color);
         particle.position.copy(target.position);
-        // Random slight offset
-        particle.position.x += (Math.random() - 0.5) * 0.2;
-        particle.position.y += (Math.random() - 0.5) * 0.2;
-        particle.position.z += (Math.random() - 0.5) * 0.2;
+        // Tiny offset
+        particle.position.x += (Math.random() - 0.5) * 0.1;
+        particle.position.y += (Math.random() - 0.5) * 0.1;
+        particle.position.z += (Math.random() - 0.5) * 0.1;
 
-        particle.lookAt(this.scene.position); // Billboardish
+        particle.scale.setScalar(0.6); // Smaller
+        particle.lookAt(this.scene.position);
+        particle.layers.enable(1); // Bloom
 
         this.scene.add(particle);
 
         this.particles.push({
             mesh: particle,
-            life: 0.5, // 0.5 seconds
-            maxLife: 0.5,
-            velocity: new THREE.Vector3(0, 0, 0) // Stationary trail
+            life: 0.2, // Short life
+            maxLife: 0.2,
+            velocity: new THREE.Vector3(0, 0, 0)
         });
     }
 
     createExplosion(position, color, size = 0.5) {
-        const count = 8; // Reduced from 20 for performance
-        // Create a temporary geometry for this burst if size differs from default
-        // Optimization: For now just scale the mesh
-        for (let i = 0; i < count; i++) {
-            const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
-            particle.material.color.setHex(color);
-            particle.position.copy(position);
-            particle.scale.setScalar(size); // Apply size scaling
+        if (this.particles.length >= this.maxParticles) return;
+        // 1. Central Flash
+        const flash = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
+        flash.material.color.setHex(0xffffff);
+        flash.position.copy(position);
+        flash.scale.setScalar(size * 3);
+        flash.layers.enable(1);
+        this.scene.add(flash);
+        this.particles.push({
+            mesh: flash,
+            life: 0.1,
+            maxLife: 0.1,
+            velocity: new THREE.Vector3(0, 0, 0)
+        });
 
-            // Random velocity
+        // 2. Sparks (Fast, Stretched)
+        const sparkCount = 12;
+        for (let i = 0; i < sparkCount; i++) {
+            if (this.particles.length >= this.maxParticles) break;
+            const spark = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
+            spark.material.color.setHex(color);
+            spark.position.copy(position);
+
+            // Random direction
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            const speed = 8 + Math.random() * 12;
             const velocity = new THREE.Vector3(
-                (Math.random() - 0.5) * 10,
-                (Math.random() - 0.5) * 10,
-                (Math.random() - 0.5) * 10
+                speed * Math.sin(phi) * Math.cos(theta),
+                speed * Math.sin(phi) * Math.sin(theta),
+                speed * Math.cos(phi)
             );
 
-            this.scene.add(particle);
+            // Stretch along velocity
+            spark.lookAt(position.clone().add(velocity));
+            spark.scale.set(0.2, 0.2, 1.5); // Long and thin (Z is forward?) No, Plane is XY.
+            // Plane is XY. We need to scale X or Y.
+            // Actually billboard looks at camera usually.
+            // For sparks, we want them to align with velocity.
+            // We'll handle orientation in update or just let them be "streaks"
+            // Let's just make them small round particles moving fast for now, "granular"
+            spark.scale.setScalar(0.3 * size);
 
+            spark.layers.enable(1);
+            this.scene.add(spark);
             this.particles.push({
-                mesh: particle,
-                life: 0.8 + Math.random() * 0.4,
-                maxLife: 1.0,
+                mesh: spark,
+                life: 0.3 + Math.random() * 0.3,
+                maxLife: 0.6,
                 velocity: velocity
+            });
+        }
+
+        // 3. Debris (Slow, Round, Granular)
+        const debrisCount = 20;
+        for (let i = 0; i < debrisCount; i++) {
+            if (this.particles.length >= this.maxParticles) break;
+            const p = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
+            const c = new THREE.Color(color);
+            // Variation
+            c.offsetHSL(0, 0, (Math.random() - 0.5) * 0.2);
+            p.material.color = c;
+            p.position.copy(position);
+
+            p.scale.setScalar(size * (0.2 + Math.random() * 0.3)); // Small
+            p.layers.enable(1);
+
+            const speed = 2 + Math.random() * 6;
+            const velocity = new THREE.Vector3(
+                (Math.random() - 0.5) * speed,
+                (Math.random() - 0.5) * speed,
+                (Math.random() - 0.5) * speed
+            );
+
+            this.scene.add(p);
+            this.particles.push({
+                mesh: p,
+                life: 0.5 + Math.random() * 0.5,
+                maxLife: 1.0,
+                velocity: velocity,
+                gravity: 5.0 // Some gravity
             });
         }
     }
 
     createGroundImpact(position, color, radius = 2.0) {
+        if (this.particles.length >= this.maxParticles) return;
         // Shockwave ring
         this.createCastRing(position, radius, color, 0.4);
 
         // Debris / Dust
         const count = 4; // Reduced from 8
         for (let i = 0; i < count; i++) {
+            if (this.particles.length >= this.maxParticles) break;
             const particle = new THREE.Mesh(this.particleGeo, this.particleMat.clone());
             particle.material.color.setHex(color);
             // Start at ground level
@@ -104,6 +195,7 @@ export class VFXManager {
             particle.position.z += Math.sin(angle) * dist;
 
             particle.scale.setScalar(0.3); // Small debris
+            particle.layers.enable(1); // Bloom
 
             // Upward velocity
             const velocity = new THREE.Vector3(
@@ -140,6 +232,7 @@ export class VFXManager {
 
             // Update position
             p.mesh.position.addScaledVector(p.velocity, delta);
+            if (p.gravity) p.velocity.y -= p.gravity * delta; // Apply gravity
 
             // Update opacity/scale
             const progress = p.life / p.maxLife;
@@ -204,6 +297,7 @@ export class VFXManager {
     }
 
     createCastRing(center, radius, color, duration) {
+        if (this.particles.length >= this.maxParticles) return;
         const geometry = new THREE.RingGeometry(radius - 0.2, radius, 32);
         const material = new THREE.MeshBasicMaterial({
             color: color,
@@ -215,6 +309,7 @@ export class VFXManager {
         mesh.position.copy(center);
         mesh.position.y = 0.1;
         mesh.rotation.x = -Math.PI / 2;
+        mesh.layers.enable(1); // Bloom
         this.scene.add(mesh);
 
         this.particles.push({
@@ -235,6 +330,7 @@ export class VFXManager {
         const beam = new THREE.Mesh(geo, mat);
         beam.position.copy(mid);
         beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        beam.layers.enable(1); // Bloom
         this.scene.add(beam);
 
         this.particles.push({
