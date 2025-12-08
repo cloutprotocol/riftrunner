@@ -383,7 +383,7 @@ class WAbility extends Ability {
         // Always centered on champion and follows them during duration
         this.center.copy(this.champion.mesh.position.clone());
         this.ringMesh.visible = true;
-        const yGround = 0.13; // just above lanes/ground to avoid z-fighting
+        const yGround = 0.35; // just above lanes/ground to avoid z-fighting
         this.ringMesh.position.set(this.center.x, yGround, this.center.z);
         // Scale plane to match radius
         const s = this.radius;
@@ -411,7 +411,7 @@ class WAbility extends Ability {
         this._wUniforms.uIntensity.value = 1.2 + 0.35 * Math.sin(t * 5.0);
         // Follow champion
         this.center.copy(this.champion.mesh.position);
-        const yG = 0.13;
+        const yG = 0.35; // Raised to clear lane geometry (0.3)
         this.ringMesh.position.set(this.center.x, yG, this.center.z);
 
         // Damage over time ticks
