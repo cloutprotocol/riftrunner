@@ -13,6 +13,17 @@ export class VFXManager {
         this.maxParticles = (PERF && typeof PERF.maxParticles === 'number') ? Math.max(50, Math.floor(PERF.maxParticles)) : 2000;
         this._trailTick = 0;
 
+        // Rain system
+        this.rain = {
+            enabled: false,
+            count: 600,
+            area: new THREE.Vector3(60, 60, 60), // width, height, depth
+            speed: 60,
+            points: null,
+            geometry: null,
+            material: null
+        };
+
         // Reusable geometry/material for simple particles
         this.particleGeo = new THREE.PlaneGeometry(0.5, 0.5);
 
@@ -57,6 +68,65 @@ export class VFXManager {
         if (!perf) return;
         if (typeof perf.trailModulo === 'number') this.trailModulo = Math.max(1, Math.floor(perf.trailModulo));
         if (typeof perf.maxParticles === 'number') this.maxParticles = Math.max(50, Math.floor(perf.maxParticles));
+    }
+
+    // ---- Rain ----
+    enableRain(enabled = true, { count = 600, area = new THREE.Vector3(60, 60, 60), speed = 60 } = {}) {
+        const r = this.rain;
+        r.enabled = !!enabled;
+        r.count = count;
+        r.area = area.clone();
+        r.speed = speed;
+        if (r.enabled && !r.points) {
+            // Create texture for streaks
+            const tex = this._createRainTexture();
+            r.material = new THREE.PointsMaterial({
+                map: tex,
+                transparent: true,
+                opacity: 0.25,
+                depthWrite: false,
+                size: 0.75,
+                color: 0x99aaff
+            });
+            r.geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(r.count * 3);
+            for (let i = 0; i < r.count; i++) {
+                positions[i * 3 + 0] = (Math.random() - 0.5) * r.area.x;
+                positions[i * 3 + 1] = Math.random() * r.area.y;
+                positions[i * 3 + 2] = (Math.random() - 0.5) * r.area.z;
+            }
+            r.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            r.points = new THREE.Points(r.geometry, r.material);
+            r.points.frustumCulled = false;
+            this.scene.add(r.points);
+        } else if (!r.enabled) {
+            this._disposeRain();
+        }
+    }
+
+    _disposeRain() {
+        const r = this.rain;
+        if (r.points) { this.scene.remove(r.points); }
+        try { r.geometry?.dispose(); } catch {}
+        try { r.material?.map?.dispose(); } catch {}
+        try { r.material?.dispose(); } catch {}
+        r.points = r.geometry = r.material = null;
+    }
+
+    _createRainTexture() {
+        const c = document.createElement('canvas');
+        c.width = 8; c.height = 32;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 0, 32);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.2, 'rgba(255,255,255,0.35)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(3, 0, 2, 32);
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.needsUpdate = true;
+        return tex;
     }
 
     createTrail(target, color) {
@@ -274,6 +344,27 @@ export class VFXManager {
             f.el.style.opacity = String(Math.max(0, Math.min(1, progress)));
             f.el.style.transform = `translate(-50%, -50%) translate(${Math.round(f.screenX)}px, ${Math.round(f.screenY + f.offsetY)}px) scale(${1 + (1 - progress) * 0.1})`;
         }
+
+        // Rain update
+        const r = this.rain;
+        if (r.enabled && r.points && this.camera) {
+            const attr = r.geometry.getAttribute('position');
+            const arr = attr.array;
+            for (let i = 0; i < r.count; i++) {
+                const idx = i * 3 + 1; // y
+                arr[idx] -= r.speed * delta;
+                if (arr[idx] < 0) {
+                    arr[idx] = r.area.y;
+                    // slight horizontal jitter when respawning
+                    const ix = i * 3;
+                    arr[ix + 0] = (Math.random() - 0.5) * r.area.x;
+                    arr[ix + 2] = (Math.random() - 0.5) * r.area.z;
+                }
+            }
+            attr.needsUpdate = true;
+            // Follow camera
+            r.points.position.copy(this.camera.position);
+        }
     }
 
     createHitFlash(targetMesh, color = 0xff0000, duration = 0.1) {
@@ -405,5 +496,8 @@ export class VFXManager {
             try { if (f.el && f.el.parentNode) f.el.parentNode.removeChild(f.el); } catch {}
         }
         this.floatTexts.length = 0;
+
+        // Rain
+        this._disposeRain();
     }
 }

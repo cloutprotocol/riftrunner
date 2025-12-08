@@ -13,6 +13,8 @@ export class GameMap {
         this.traffic = null; // filled in createTraffic
         this.billboards = [];
         this.createMap();
+        this.chase = null; // police chase vehicles
+        this.streetLights = null; // ring street lights for chase visibility
     }
 
     createMap() {
@@ -551,7 +553,7 @@ export class GameMap {
             // Body (Dark silhouette)
             const body = new THREE.Mesh(
                 new THREE.BoxGeometry(4, 2, 8),
-                new THREE.MeshBasicMaterial({ color: 0x000000 })
+                new THREE.MeshStandardMaterial({ color: 0x080808, metalness: 0.8, roughness: 0.4, emissive: 0x000000 })
             );
             group.add(body);
 
@@ -575,6 +577,23 @@ export class GameMap {
             group.add(spot);
             group.add(spot.target);
 
+            // Headlight (front)
+            const head = new THREE.PointLight(0xaad0ff, 2.5, 35);
+            head.position.set(0, 0.2, 4);
+            group.add(head);
+            // Nav lights (bloomed spheres)
+            const navL = new THREE.Mesh(new THREE.SphereGeometry(0.25), new THREE.MeshBasicMaterial({ color: 0x00ff66 }));
+            navL.position.set(-2.2, 0.3, 0);
+            navL.layers.enable(1);
+            group.add(navL);
+            const navR = new THREE.Mesh(new THREE.SphereGeometry(0.25), new THREE.MeshBasicMaterial({ color: 0xff3366 }));
+            navR.position.set(2.2, 0.3, 0);
+            navR.layers.enable(1);
+            group.add(navR);
+            const strobe = new THREE.PointLight(0x66aaff, 3.0, 40);
+            strobe.position.set(0, 1.8, 0);
+            group.add(strobe);
+
             // Random start pos
             const angle = Math.random() * Math.PI * 2;
             const radius = 180 + Math.random() * 100;
@@ -588,8 +607,85 @@ export class GameMap {
             const speed = 0.2 + Math.random() * 0.3;
 
             this.scene.add(group);
-            this.traffic.push({ group, angle, radius, speed, height: group.position.y });
+            this.traffic.push({ group, angle, radius, speed, height: group.position.y, scripted: false, lastPos: group.position.clone(), strobe });
         }
+    }
+
+    ensureStreetLights(count = 28) {
+        if (this.streetLights) return this.streetLights;
+        const group = new THREE.Group();
+        const radius = 240; // outer ring street
+        const y = -35; // near ring floor
+        for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2;
+            // Pole
+            const pole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.2, 0.2, 6, 8),
+                new THREE.MeshStandardMaterial({ color: 0x202833, metalness: 0.6, roughness: 0.5 })
+            );
+            pole.position.set(Math.cos(a) * radius, y + 3, Math.sin(a) * radius);
+            group.add(pole);
+            // Lamp head
+            const bulbMesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.35, 12, 12),
+                new THREE.MeshBasicMaterial({ color: 0xffeeaa })
+            );
+            bulbMesh.position.set(
+                Math.cos(a) * radius,
+                y + 6.2,
+                Math.sin(a) * radius
+            );
+            bulbMesh.layers.enable(1); // bloom when post is on
+            group.add(bulbMesh);
+            // Light
+            const lamp = new THREE.PointLight(0xffe6b3, 1.6, 32);
+            lamp.position.copy(bulbMesh.position);
+            group.add(lamp);
+        }
+        group.visible = false;
+        this.scene.add(group);
+        this.streetLights = group;
+        return group;
+    }
+
+    setStreetLightsEnabled(enabled) {
+        if (!this.streetLights) return;
+        this.streetLights.visible = !!enabled;
+    }
+
+    // Create police/suspect vehicles for a chase cinematic
+    getOrCreateChase() {
+        if (this.chase) return this.chase;
+        const mkCar = (colorHex = 0x222222) => {
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(2, 1, 4),
+                new THREE.MeshStandardMaterial({ color: colorHex, metalness: 0.7, roughness: 0.35, emissive: 0x000000 })
+            );
+            body.position.y = 0.5;
+            g.add(body);
+            return g;
+        };
+        const police = mkCar(0x0a0a12);
+        // Sirens (red/blue), front headlight
+        const sirenL = new THREE.PointLight(0x3366ff, 3.0, 25); sirenL.position.set(-0.6, 1.0, 0.0); police.add(sirenL);
+        const sirenR = new THREE.PointLight(0xff3366, 3.0, 25); sirenR.position.set(0.6, 1.0, 0.0); police.add(sirenR);
+        const head = new THREE.PointLight(0xaad0ff, 2.5, 30); head.position.set(0, 0.8, 2.2); police.add(head);
+
+        const suspect = mkCar(0x333333);
+        const tail = new THREE.PointLight(0xff2200, 2.0, 18); tail.position.set(0, 0.6, -2.2); suspect.add(tail);
+
+        this.scene.add(police); this.scene.add(suspect);
+        this.chase = { police, suspect, sirenL, sirenR };
+        return this.chase;
+    }
+
+    removeChase() {
+        if (!this.chase) return;
+        const { police, suspect } = this.chase;
+        try { this.scene.remove(police); } catch {}
+        try { this.scene.remove(suspect); } catch {}
+        this.chase = null;
     }
 
     // Enable/disable spotlights on traffic groups to save perf
@@ -614,17 +710,25 @@ export class GameMap {
         // Animate Traffic
         if (this.traffic) {
             this.traffic.forEach(t => {
-                t.angle += t.speed * delta * 0.1; // Slow orbit
-                t.group.position.x = Math.cos(t.angle) * t.radius;
-                t.group.position.z = Math.sin(t.angle) * t.radius;
-                t.group.lookAt(
-                    Math.cos(t.angle + 0.1) * t.radius,
-                    t.height,
-                    Math.sin(t.angle + 0.1) * t.radius
-                );
+                if (!t.scripted) {
+                    t.angle += t.speed * delta * 0.1; // Slow orbit
+                    t.group.position.x = Math.cos(t.angle) * t.radius;
+                    t.group.position.z = Math.sin(t.angle) * t.radius;
+                    t.group.lookAt(
+                        Math.cos(t.angle + 0.1) * t.radius,
+                        t.height,
+                        Math.sin(t.angle + 0.1) * t.radius
+                    );
+                }
 
                 // Bobbing
                 t.group.position.y = t.height + Math.sin(Date.now() * 0.001 + t.angle) * 5;
+                // Strobe pulse if present
+                if (t.strobe) {
+                    const s = (Math.sin(Date.now() * 0.01 + t.angle) + 1) * 0.5; // 0..1
+                    t.strobe.intensity = 1.0 + s * 3.0;
+                }
+                t.lastPos.copy(t.group.position);
             });
         }
     }
