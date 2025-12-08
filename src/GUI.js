@@ -14,6 +14,7 @@ export class GUI {
         document.body.appendChild(this.container);
 
         this.createDeathScreen();
+        this.createDemoButton();
     }
 
     addComponent(component) {
@@ -77,7 +78,41 @@ export class GUI {
         this.respawnTimerText.innerText = `Respawn in ${Math.ceil(seconds)}...`;
     }
 
+    createFPSCounter() {
+        // ... handled in Game.js for now, or move here if needed
+    }
+
+    createDemoButton() {
+        const btn = document.createElement('a');
+        btn.href = '?demo=true';
+        btn.innerText = 'WATCH DEMO';
+        btn.style.position = 'absolute';
+        btn.style.top = '10px';
+        btn.style.right = '10px';
+        btn.style.color = 'white';
+        btn.style.fontFamily = '"Jura", sans-serif';
+        btn.style.fontSize = '14px';
+        btn.style.textDecoration = 'none';
+        btn.style.border = '1px solid rgba(255, 255, 255, 0.3)';
+        btn.style.padding = '8px 16px';
+        btn.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+        btn.style.borderRadius = '4px';
+        btn.style.transition = 'all 0.2s';
+
+        btn.onmouseenter = () => {
+            btn.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
+            btn.style.borderColor = 'white';
+        };
+        btn.onmouseleave = () => {
+            btn.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+            btn.style.borderColor = 'rgba(255, 255, 255, 0.3)';
+        };
+
+        this.game.container.appendChild(btn);
+    }
+
     update() {
+        // Update components
         for (const component of this.components) {
             if (component.update) component.update();
         }
